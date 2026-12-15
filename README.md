@@ -1,4 +1,4 @@
-# 《向XX开炮》双开互环脚本
+# 《向僵尸开炮》双开互环脚本
 
 刷环辅助 v2 —— Windows 双账号自动互刷小工具（PowerShell + WinForms + 截图/OCR/点击）。双击 `启动.bat` 打开界面；使用前先读 [使用说明.md](使用说明.md)。
 
@@ -353,3 +353,7 @@ Report-V2Step -Role guest -StepId join_room -Status failed -Note '原因...'
 - 修正：`init.ps1 -Confirm -CheckOnly` 之前会错误落入全量初始化分支；现在走健康检查/按规则修复（`Invoke-V2InitRoleFlow -OnlyHealth`）并按步骤上报。
 - OCR Python：本包为「不含 Python 版」，不带 Python 运行时。先运行 `安装OCR环境.bat`（`install-ocr.ps1`）装 64 位 Python 3.11/3.12 和 `rapidocr_onnxruntime==1.4.4`、`onnxruntime==1.32.0`；脚本会把 `ocrPython` 改成该 python.exe 的绝对路径、`ocrDaemon=tools\ocr_daemon.py`、`ocrPythonFallbacks=[]`。详见 使用说明.md 第三节和 AI安装与维护提示词.md。
 - 后台任务和状态监视器都用独立隐藏 PowerShell 进程；UI 退出会停止它们（异常强杀 UI 时监视器可能残留，可在任务管理器结束）。
+
+## 开源协议
+
+本项目采用 MIT 许可证，任何人可自由使用、修改、分发。详见 [LICENSE](LICENSE)。
