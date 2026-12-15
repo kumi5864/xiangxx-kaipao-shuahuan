@@ -270,15 +270,15 @@ Report-V2Step -Role guest -StepId join_room -Status failed -Note '原因...'
 - 已接上报的模块：`init`（分别上报 `init_host`/`init_guest`，含 F5/全屏/固定窗口/加载/战斗×5/健康检查的 running note；失败上报 failed）、`create-room.ps1`（`create_room`）、`copy-code.ps1`（`copy_code`）、`join-room.ps1`（`join_room`）、`battle-round.ps1`（`battle_round`，从机到齐/点开始/两窗变化/6 分钟等待/结算/返回的 running note，失败上报 failed）、`team-confirm.ps1`（`team_confirm`，房主/从机确认与等多人 running note，失败上报 failed）。自动循环从建房重开时会把 `team_confirm` 置为 pending，并把 `create_room`/`copy_code`/`join_room`/`battle_round` 置为 pending。各入口的只读预览模式不上报，避免预览改灯。
 - UI 定时器每 500ms 只读 `out\ui\steps.json`，在按钮下方、日志上方渲染步骤灯：灰=未开始、黄=进行中、绿=完成、红=失败；每行有角色标签（房主/从机/双窗），鼠标悬停灯/名称/备注可看 note 和毫秒时间，备注也直接显示在右侧。当前 UI（主界面两行按钮 + 测试折叠区 + 循环上限/预估/进度 + 计数摘要 + 7 步步骤灯）截图：`out\ui-v2-new-buttons-screenshot.png`（默认收起）、`out\ui-v2-test-panel-screenshot.png`（展开测试区）；自动循环运行中的截图：`out\ui-v2-autoloop-running-screenshot.png`。
 
-![按钮与步骤灯截图](out/ui-v2-new-buttons-screenshot.png)
+![按钮与步骤灯截图](docs/ui-v2-new-buttons-screenshot.png)
 
 点「测试」展开后的折叠区（6 个辅助动作；默认收起）：
 
-![测试折叠区截图](out/ui-v2-test-panel-screenshot.png)
+![测试折叠区截图](docs/ui-v2-test-panel-screenshot.png)
 
 自动循环运行中的状态（开始/中断、勾选框、进度、测试折叠/主从切换测试按钮）：
 
-![自动循环运行中截图](out/ui-v2-autoloop-running-screenshot.png)
+![自动循环运行中截图](docs/ui-v2-autoloop-running-screenshot.png)
 
 ## 已跑过的自测
 
