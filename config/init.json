@@ -1,0 +1,48 @@
+{
+  "_comment": "固定 740x1308 窗口、游戏全屏模式下的坐标。canvas 以窗口左上为原点；锚点用画布比例；模板位置是 740x1308 参考图里的中心点。",
+  "reference": { "width": 740, "height": 1308 },
+  "canvas": { "left": 9, "top": 90, "width": 722, "aspect": 0.6 },
+  "anchors": {
+    "fight": { "fx": 0.487535, "fy": 0.914128 }
+  },
+  "templates": {
+    "res_gold":              { "file": "res_gold.png",              "role": "top",    "cx": 299, "cy": 132, "radius": 14, "sadMax": 0.13 },
+    "res_stamina":           { "file": "res_stamina.png",           "role": "top",    "cx": 434, "cy": 133, "radius": 14, "sadMax": 0.13 },
+    "nav_shop":              { "file": "nav_shop.png",              "role": "nav",    "cx": 57,  "cy": 1192, "radius": 16, "sadMax": 0.14 },
+    "nav_role":              { "file": "nav_role.png",              "role": "nav",    "cx": 151, "cy": 1186, "radius": 16, "sadMax": 0.14 },
+    "nav_core":              { "file": "nav_core.png",              "role": "nav",    "cx": 245, "cy": 1189, "radius": 16, "sadMax": 0.14 },
+    "nav_fight":             { "file": "nav_fight.png",             "role": "nav",    "cx": 353, "cy": 1185, "radius": 16, "sadMax": 0.14 },
+    "nav_base":              { "file": "nav_base.png",              "role": "nav",    "cx": 454, "cy": 1189, "radius": 16, "sadMax": 0.14 },
+    "nav_legion":            { "file": "nav_legion.png",            "role": "nav",    "cx": 548, "cy": 1189, "radius": 16, "sadMax": 0.14 },
+    "nav_road":              { "file": "nav_road.png",              "role": "nav",    "cx": 644, "cy": 1185, "radius": 16, "sadMax": 0.14 },
+    "btn_exit_fullscreen":   { "file": "btn_exit_fullscreen.png",   "role": "button", "cx": 655, "cy": 120, "radius": 40, "sadMax": 0.20, "nccMin": 0.62 },
+    "btn_enter_fullscreen":  { "file": "btn_enter_fullscreen.png",  "role": "button", "cx": 631, "cy": 190, "radius": 55, "sadMax": 0.12, "nccMin": 0.85 }
+  },
+  "pixels": {
+    "loadedNccMin": 0.72,
+    "loadedNavMinHits": 4,
+    "readySadMax": 0.14,
+    "readyNavMinHits": 6,
+    "navBrightness": { "x": 10, "y": 1150, "w": 720, "h": 120, "min": 58 }
+  },
+  "fullscreen": {
+    "ocrCropW": 0.5,
+    "ocrCropH": 0.45
+  },
+  "timing": {
+    "afterF5Ms": 1500,
+    "maximizeWaitMs": 800,
+    "fullscreenPollMs": 2000,
+    "fullscreenTimeoutSec": 45,
+    "afterFullscreenClickMs": 1500,
+    "afterResizeMs": 700,
+    "loadTimeoutSec": 60,
+    "loadPollMs": 1000,
+    "clickBatchCount": 5,
+    "clickIntervalMs": 650,
+    "afterClickBatchMs": 1200,
+    "readyBatches": 3,
+    "readyWaitMs": 1500,
+    "readyPollMs": 500
+  }
+}

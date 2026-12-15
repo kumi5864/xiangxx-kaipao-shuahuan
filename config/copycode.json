@@ -1,0 +1,24 @@
+{
+  "_comment": "复制邀请码模块配置。坐标按 740x1308 游戏全屏；copyIcon 是图标 34x41 模板（点击中心约 676,794），inviteCodeRegion 是邀请码文字 OCR 区域。",
+  "reference": { "width": 740, "height": 1308 },
+  "copyIcon": {
+    "anchorName": "inviteCopyIcon",
+    "label": "房间页邀请码文字右侧的复制图标中心",
+    "file": "copycode\\invite_copy_icon.png",
+    "cx": 676,
+    "cy": 794,
+    "radius": 10,
+    "sadMax": 0.12,
+    "nccMin": 0.85,
+    "fx": 0.923823,
+    "fy": 0.585042,
+    "clickJitterPx": 3
+  },
+  "inviteCodeRegion": { "x": 530, "y": 755, "w": 140, "h": 75 },
+  "codePattern": "^[0-9A-Z]{8}$",
+  "timing": {
+    "assertTimeoutMs": 1800,
+    "assertPollMs": 200,
+    "maxTries": 4
+  }
+}

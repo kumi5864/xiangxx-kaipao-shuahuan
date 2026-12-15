@@ -1,0 +1,37 @@
+{
+  "_comment": "从机进房配置。模板/锚点按 740x1308 游戏全屏；点击优先用模板中心，找不到时用 anchors 里同中心的画布比例锚点。",
+  "reference": { "width": 740, "height": 1308 },
+  "anchors": {
+    "chatBubble": { "fx": 0.898892, "fy": 0.548476, "label": "主界面右下角聊天气泡中心" },
+    "recruitTab": { "fx": 0.184211, "fy": 0.245152, "label": "聊天面板左栏「招募」标签中心" },
+    "recruitInvite": { "fx": 0.800554, "fy": 0.664820, "label": "招募频道右侧「邀请码」圆形按钮中心" },
+    "inputField": { "fx": 0.488920, "fy": 0.520222, "label": "邀请码提示窗里的灰色输入条中心" },
+    "gameConfirm": { "fx": 0.487535, "fy": 0.645706, "label": "邀请码提示窗里的黄色「确认」按钮中心" },
+    "browserOk": { "fx": 0.740997, "fy": 0.578393, "label": "浏览器输入框的蓝色「确定」按钮中心" }
+  },
+  "templates": {
+    "chatBubble":     { "file": "joinroom\\chat_bubble.png",     "cx": 659, "cy": 749, "radius": 10, "sadMax": 0.15, "nccMin": 0.90 },
+    "chatHeader":     { "file": "joinroom\\chat_header.png",     "cx": 140, "cy": 296, "radius": 10, "sadMax": 0.12, "nccMin": 0.85 },
+    "recruitSelected":{ "file": "joinroom\\recruit_selected.png","cx": 142, "cy": 385, "radius": 10, "sadMax": 0.15, "nccMin": 0.85 },
+    "recruitInvite":  { "file": "joinroom\\recruit_invite.png",  "cx": 587, "cy": 890, "radius": 10, "sadMax": 0.15, "nccMin": 0.85 },
+    "gameInput":      { "file": "joinroom\\game_input.png",      "cx": 363, "cy": 716, "radius": 8,  "sadMax": 0.12, "nccMin": 0.80 },
+    "gameConfirm":    { "file": "joinroom\\game_confirm.png",    "cx": 361, "cy": 865, "radius": 10, "sadMax": 0.12, "nccMin": 0.85 },
+    "browserOk":      { "file": "joinroom\\browser_ok.png",      "cx": 544, "cy": 786, "radius": 10, "sadMax": 0.12, "nccMin": 0.85 },
+    "browserOkEdge":  { "file": "joinroom\\browser_ok_edge.png", "cx": 575, "cy": 789, "radius": 30, "sadMax": 0.12, "nccMin": 0.85 },
+    "browserPrompt":  { "file": "joinroom\\browser_prompt_edge.png","cx": 201, "cy": 578, "radius": 25, "sadMax": 0.05, "nccMin": 0.92 }
+  },
+  "clickOffsets": {
+    "browserPrompt": { "dx": 374, "dy": 211, "label": "Edge 浏览器输入框左上模板中心 → 蓝确定中心" }
+  },
+  "inviteCodeRegion": { "x": 530, "y": 755, "w": 140, "h": 75 },
+  "timing": {
+    "postClickMs": 400,
+    "assertPollMs": 300,
+    "stepTimeoutMs": 6000,
+    "finalTimeoutMs": 25000,
+    "promptTimeoutMs": 12000,
+    "returnHomeTimeoutMs": 10000,
+    "maxTries": 4,
+    "afterPasteMs": 500
+  }
+}

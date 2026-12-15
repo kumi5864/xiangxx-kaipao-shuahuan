@@ -1,0 +1,17 @@
+{
+  "_comment": "房主建房锚点/模板。锚点是画布比例（740x1308 游戏全屏参考，画布: left=9 top=90 width=722 aspect=0.6）。模板坐标是参考图中心。",
+  "anchors": {
+    "navBase": { "fx": 0.616343, "fy": 0.913296, "label": "主界面底栏「基地」" },
+    "trainingHall": { "fx": 0.269391, "fy": 0.528532, "label": "基地页「历练大厅」文字" },
+    "hallChallengeFallback": { "fx": 0.648199, "fy": 0.784488, "label": "寰球救援下方「挑战」" }
+  },
+  "hallIcons": [
+    { "name": "hall_chest", "file": "state\\hall_chest.png", "cx": 387, "cy": 933, "radius": 12, "sadMax": 0.12, "nccMin": 0.82, "dx": 90, "dy": 101 },
+    { "name": "hall_gem",   "file": "state\\hall_gem.png",   "cx": 465, "cy": 933, "radius": 12, "sadMax": 0.12, "nccMin": 0.82, "dx": 13, "dy": 101 },
+    { "name": "hall_key",   "file": "state\\hall_key.png",   "cx": 543, "cy": 933, "radius": 12, "sadMax": 0.12, "nccMin": 0.82, "dx": -66, "dy": 101 }
+  ],
+  "discovery": {
+    "trainingHall": { "region": { "x": 40, "y": 180, "w": 660, "h": 980 }, "keyword": "历练大厅" },
+    "challenge": { "region": { "x": 40, "y": 180, "w": 660, "h": 980 }, "titleKeyword": "寰球救援", "buttonKeyword": "挑战" }
+  }
+}

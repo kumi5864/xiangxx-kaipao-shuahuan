@@ -1,0 +1,17 @@
+{
+  "_comment": "模块1（初始化）设置。本包为「不含 Python 版」：OCR 环境由 安装OCR环境.bat 配置（ocrPython 指向本机 Python，ocrDaemon 指向包内 tools\\ocr_daemon.py；ocrPythonFallbacks 保持为空）。尚未安装 Python 时请先运行该脚本。",
+  "rankCoreDll": "lib\\RankCore.dll",
+  "ocrPython": "python\\python.exe",
+  "ocrDaemon": "tools\\ocr_daemon.py",
+  "ocrPythonFallbacks": [],
+  "window": {
+    "width": 740,
+    "height": 1308,
+    "gap": 16,
+    "marginX": 40,
+    "marginY": 20
+  },
+  "dpi": {
+    "requirePercent": 100
+  }
+}

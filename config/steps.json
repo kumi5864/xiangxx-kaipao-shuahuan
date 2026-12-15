@@ -1,0 +1,12 @@
+{
+  "_comment": "流程步骤清单（UI 按此顺序渲染）。id 唯一；role=host/guest/both。后续加步骤只改这里，并用 Report-V2Step 上报；状态文件为 out\\ui\\steps.json。",
+  "steps": [
+    { "id": "init_host",   "name": "初始化房主", "role": "host" },
+    { "id": "init_guest",  "name": "初始化从机", "role": "guest" },
+    { "id": "create_room", "name": "房主建房",   "role": "host" },
+    { "id": "copy_code",   "name": "复制邀请码", "role": "host" },
+    { "id": "join_room",   "name": "从机进房",   "role": "guest" },
+    { "id": "battle_round", "name": "开战/等待结算", "role": "both" },
+    { "id": "team_confirm", "name": "上局队友确认", "role": "both" }
+  ]
+}
