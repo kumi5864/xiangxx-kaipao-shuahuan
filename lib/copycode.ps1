@@ -6,15 +6,18 @@
 #   依赖 core.ps1 + state.ps1；clipboard 需要 STA 线程。
 # ============================================================
 $script:V2CopyCfg = $null
+$script:V2CopyCfgSig = ''
 $script:V2CopyHwnd = 0
 $script:V2CopyAttemptNo = 0
 $script:V2CopyExpectedCode = ''
 
 function Get-V2CopyCodeConfig {
-    if ($null -eq $script:V2CopyCfg) {
-        $p = Join-Path $script:V2ConfigDir 'copycode.json'
-        if (-not (Test-Path -LiteralPath $p)) { throw "找不到复制邀请码配置: $p" }
+    $p = Join-Path $script:V2ConfigDir 'copycode.json'
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到复制邀请码配置: $p" }
+    $sig = Get-V2FileSignature -Path $p
+    if ($null -eq $script:V2CopyCfg -or $script:V2CopyCfgSig -ne $sig) {
         $script:V2CopyCfg = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
+        $script:V2CopyCfgSig = $sig
     }
     return $script:V2CopyCfg
 }

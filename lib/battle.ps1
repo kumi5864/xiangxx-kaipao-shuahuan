@@ -9,6 +9,7 @@
 #   依赖 core.ps1 + state.ps1。
 # ============================================================
 $script:V2BattleCfg = $null
+$script:V2BattleCfgSig = ''
 $script:V2BattleBaseHost = $null
 $script:V2BattleBaseGuest = $null
 $script:V2BattleStartHostHwnd = 0
@@ -46,11 +47,18 @@ function Get-V2BattleFailureStatus {
 }
 
 function Get-V2BattleConfig {
-    if ($null -eq $script:V2BattleCfg) {
-        $p = Join-Path $script:V2ConfigDir 'battle.json'
-        if (-not (Test-Path -LiteralPath $p)) { throw "找不到战斗流程配置: $p" }
+    $p = Join-Path $script:V2ConfigDir 'battle.json'
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到战斗流程配置: $p" }
+    $sig = Get-V2FileSignature -Path $p
+    # 单次战斗最长时间设置也参与签名：运行中修改设置后重新取配置也能生效。
+    try {
+        $sp = Join-Path (Join-Path $script:V2OutDir 'ui') 'autoloop_settings.json'
+        $sig = $sig + '|' + (Get-V2FileSignature -Path $sp)
+    } catch { }
+    if ($null -eq $script:V2BattleCfg -or $script:V2BattleCfgSig -ne $sig) {
         $script:V2BattleCfg = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
         $script:V2BattleCfg.timing.settleMaxWaitMs = Get-V2BattleSettleMaxWaitMs
+        $script:V2BattleCfgSig = $sig
     }
     return $script:V2BattleCfg
 }

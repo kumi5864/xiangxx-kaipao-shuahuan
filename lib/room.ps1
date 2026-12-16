@@ -6,6 +6,7 @@
 #   依赖 core.ps1 + state.ps1。
 # ============================================================
 $script:V2RoomCfg = $null
+$script:V2RoomCfgSig = ''
 $script:V2RoomGuardHwnd = 0
 $script:V2RoomGuardFrom = @()
 $script:V2RoomAssertWant = ''
@@ -13,10 +14,12 @@ $script:V2RoomLocateMode = 'anchor'
 $script:V2RoomAnchorName = ''
 
 function Get-V2RoomConfig {
-    if ($null -eq $script:V2RoomCfg) {
-        $p = Join-Path $script:V2ConfigDir 'room.json'
-        if (-not (Test-Path -LiteralPath $p)) { throw "找不到建房配置: $p" }
+    $p = Join-Path $script:V2ConfigDir 'room.json'
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到建房配置: $p" }
+    $sig = Get-V2FileSignature -Path $p
+    if ($null -eq $script:V2RoomCfg -or $script:V2RoomCfgSig -ne $sig) {
         $script:V2RoomCfg = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
+        $script:V2RoomCfgSig = $sig
     }
     return $script:V2RoomCfg
 }
@@ -36,9 +39,14 @@ function Get-V2RoomOcrRegion {
     if ($rx + $rw -gt $Bitmap.Width) { $rw = $Bitmap.Width - $rx }
     if ($ry + $rh -gt $Bitmap.Height) { $rh = $Bitmap.Height - $ry }
     $crop = $Bitmap.Clone((New-Object System.Drawing.Rectangle($rx, $ry, $rw, $rh)), $Bitmap.PixelFormat)
-    $png = Join-Path $script:V2OcrDir ('roomfind_{0}_{1}.png' -f $Hwnd, $Tag)
-    try { $crop.Save($png, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
-    $boxes = @(Invoke-V2Ocr -PngPath $png)
+    if (-not (Test-Path -LiteralPath $script:V2OcrDir)) { New-Item -ItemType Directory -Force -Path $script:V2OcrDir | Out-Null }
+    $png = Join-Path $script:V2OcrDir ('roomfind_{0}_{1}_{2}_{3}.png' -f $Hwnd, $Tag, $PID, [guid]::NewGuid().ToString('N'))
+    try {
+        try { $crop.Save($png, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
+        $boxes = @(Invoke-V2Ocr -PngPath $png)
+    } finally {
+        try { Remove-Item -LiteralPath $png -Force -ErrorAction SilentlyContinue } catch { }
+    }
     return [pscustomobject]@{ OriginX = $rx; OriginY = $ry; Boxes = $boxes; Path = $png }
 }
 

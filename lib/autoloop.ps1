@@ -75,7 +75,7 @@ function Invoke-V2UiStartupCleanup {
         if (-not (Test-Path -LiteralPath $dir)) { continue }
         foreach ($item in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
             try {
-                Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+                [void](Remove-V2ItemWithRetry -Path $item.FullName -Retries 6 -DelayMs 120)
                 $removed++
             } catch {
                 $failed += ("{0}: {1}" -f $item.FullName, $_.Exception.Message)
@@ -86,7 +86,7 @@ function Invoke-V2UiStartupCleanup {
         $p = Join-Path $outDir $name
         if (Test-Path -LiteralPath $p) {
             try {
-                Remove-Item -LiteralPath $p -Force -ErrorAction Stop
+                [void](Remove-V2ItemWithRetry -Path $p -Retries 6 -DelayMs 120)
                 $removed++
             } catch {
                 $failed += ("{0}: {1}" -f $p, $_.Exception.Message)

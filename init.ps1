@@ -171,7 +171,13 @@ try {
             foreach ($role in @('host', 'guest')) {
                 $w = if ($role -eq 'host') { $hostWin } else { $guestWin }
                 $needed = if ($role -eq 'host') { $needHost } else { $needGuest }
-                if ($needed -and $null -ne $w) { [void](Set-V2WindowFixed -Hwnd ([long]$w.Hwnd) -Role $role) }
+                if ($needed -and $null -ne $w) {
+                    [void](Set-V2WindowFixed -Hwnd ([long]$w.Hwnd) -Role $role)
+                    try {
+                        $mode = Sync-V2CaptureMode -Hwnd ([long]$w.Hwnd)
+                        Write-V2Log ("{0} 窗口重新校准后识别模式={1}（canvas=按真实游戏画布归一化；raw=整窗）" -f $role, $mode)
+                    } catch { Write-V2Log ("{0} 识别模式同步失败（不影响校准）：{1}" -f $role, $_.Exception.Message) 'WARN' }
+                }
             }
             Write-V2Log '重新校准完成。' 'OK'
         } elseif ($CheckOnly) {

@@ -28,6 +28,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\selftest-pixel.ps1
 `-Confirm` 且没给 hwnd 时会提示鼠标点选。点浏览器窗口的**标题栏/标签栏**，不要点游戏画面。
 每个窗口成功初始化/健康检查通过后单独写 `out\ui\init_<hwnd>.json`；只处理指定角色时不会写另一个窗口的文件。
 
+2026-12-16 起：初始化会按浏览器真正的网页内容区（游戏画布）归一化识别坐标和点击，能兼容侧边栏/底部栏等压缩网页内容的浏览器界面；窗口固定后会自动切换到画布归一化模式（`out\geom\capture_<hwnd>.json`）。日志提示「未识别到浏览器网页内容区」时请看 README 的对应章节；模板维护入口在主界面「模板维护」。
+
 ## 文件（模块化拆分后）
 
 | 文件 | 作用 |

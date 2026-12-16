@@ -15,7 +15,12 @@ function Find-V2FullscreenEntry {
             $top = Get-V2TopOcr -Win $w -Tag 'findfs'
             $hit = Get-V2OcrFullscreenHit -Boxes $top.Boxes
             if ($hit.ExitFound) {
-                return [pscustomobject]@{ Mode = 'gameFullscreen'; X = 0; Y = 0; Box = $hit.ExitBox }
+                return [pscustomobject]@{
+                    Mode = 'gameFullscreen'
+                    X = [int]($w.X + $top.OriginX + $hit.ExitBox.CX)
+                    Y = [int]($w.Y + $top.OriginY + $hit.ExitBox.CY)
+                    Box = $hit.ExitBox
+                }
             }
             if ($hit.EnterFound) {
                 return [pscustomobject]@{
@@ -37,13 +42,29 @@ function Find-V2FullscreenEntry {
     throw ("等待 {0} 秒仍没在页面右上角找到「全屏」/「退出全屏」按钮（hwnd={1}）。页面可能没加载完或不是游戏页面。" -f $TimeoutSec, $Win.Hwnd)
 }
 
+function Exit-V2GameWebFullscreenIfNeeded {
+    # 如果窗口当前已经处于游戏网页全屏：先点「退出全屏」，再让初始化去 F5+重新全屏。
+    # 避免在网页全屏状态直接按 F5（会导致页面状态异常/加载失败）。
+    param([long]$Hwnd, [string]$Role = '', [int]$TimeoutSec = 3)
+    try {
+        $hit = Find-V2FullscreenEntry -Win (Get-V2Window $Hwnd) -TimeoutSec $TimeoutSec
+        if ($hit.Mode -eq 'gameFullscreen' -and [int]$hit.X -gt 0 -and [int]$hit.Y -gt 0) {
+            Write-V2Log ("{0}：检测到当前已在网页全屏，先点「退出全屏」再按 F5 重新初始化" -f $Role) 'STEP'
+            Invoke-V2Click -Hwnd $Hwnd -ScreenX ([int]$hit.X) -ScreenY ([int]$hit.Y) -Label ($Role + ' 先退出网页全屏')
+            Start-Sleep -Milliseconds 900
+            return $true
+        }
+    } catch { }
+    return $false
+}
+
 # ---------------- 截图 / 像素模板 ----------------
 # ---------------- 显示状态 / 健康检查 ----------------
 function Get-V2HealthState {
     param([long]$Hwnd, [switch]$AllowOcr)
     $layout = Get-V2LayoutModel
     $win = Get-V2Window $Hwnd
-    $sizeOk = ([Math]::Abs($win.W - $layout.TargetW) -le 6 -and [Math]::Abs($win.H - $layout.TargetH) -le 6)
+    $sizeOk = Test-V2WindowSizeOk -Win $win -Layout $layout -Tolerance 6
     $batch = Invoke-V2Grab $win
     try {
         $profile = Get-V2PixelProfile -Bitmap $batch.Bitmap
@@ -157,6 +178,8 @@ function Report-V2InitStep {
 function Invoke-V2InitializeWindow {
     param([long]$Hwnd, [string]$Role = 'host')
     $cfg = Get-V2InitConfig
+    # 初始化从整窗原始坐标开始：F5/最大化后先找网页内「全屏」按钮，找到/点完后再切到画布归一化模式。
+    Set-V2CaptureMode -Hwnd $Hwnd -Mode 'raw'
     $win = Get-V2Window $Hwnd
     if (-not ($win.Title -like '*向僵尸开炮*' -or $win.Title -like '*向僵*开炮*')) {
         throw ("窗口标题不是《向僵尸开炮》: hwnd={0} title={1}" -f $Hwnd, $win.Title)
@@ -167,6 +190,9 @@ function Invoke-V2InitializeWindow {
 
     # 0) 若当前是浏览器级全屏，先退出，保证下一步是“最大化”而不是全屏。
     [void](Exit-V2BrowserFullscreenIfNeeded -Hwnd $Hwnd -Tag ($Role + ' 开始前'))
+    # 0.5) 若当前已经在游戏网页全屏：先点「退出全屏」再 F5，避免在全屏状态按 F5 导致页面异常。
+    #      正确顺序始终是：退出网页全屏（如有）→ F5 → 最大化 → 点网页「全屏」。
+    [void](Exit-V2GameWebFullscreenIfNeeded -Hwnd $Hwnd -Role $Role -TimeoutSec 3)
 
     # 1) F5 + 最大化
     $win = Get-V2Window $Hwnd
@@ -194,6 +220,14 @@ function Invoke-V2InitializeWindow {
 
     # 3) 缩回并固定成并排窗口
     [void](Set-V2WindowFixed -Hwnd $Hwnd -Role $Role)
+    $geo = $null
+    try { $geo = Get-V2WindowGeometry -Real (Get-V2WindowReal -Hwnd $Hwnd) } catch { }
+    if ($null -ne $geo -and $geo.Ok) {
+        Set-V2CaptureMode -Hwnd $Hwnd -Mode 'canvas' -TargetW ([int]$geo.VirtualW) -TargetH ([int]$geo.VirtualH)
+        Write-V2Log ("{0}：已启用网页内容区坐标归一化（浏览器标签栏/侧边栏/底部栏不参与识别）；网页内容区 {1}x{2}，画布缩放 {3:F3}" -f $Role, $geo.Viewport.W, $geo.Viewport.H, $geo.Scale) 'OK'
+    } else {
+        Write-V2Log ("{0}：未识别到浏览器网页内容区，沿用整窗坐标（{1}）" -f $Role, $(if ($null -ne $geo) { $geo.Why } else { '测量失败' })) 'WARN'
+    }
     Report-V2InitStep -Role $Role -Status 'running' -Note '固定窗口并排 740x1308，等待页面加载（像素）'
 
     # 4) 像素等加载
@@ -234,9 +268,12 @@ function Save-V2InitState {
 function Invoke-V2EnsureHealthy {
     param([long]$Hwnd, [string]$Role, [int]$MaxRepair = 2)
     $cfg = Get-V2InitConfig
+    # 可能用户此前退出了网页全屏：先按当前画面同步一次识别模式（canvas/raw）。
+    try { [void](Sync-V2CaptureMode -Hwnd $Hwnd) } catch { }
     for ($i = 0; $i -le $MaxRepair; $i++) {
         $h = Get-V2HealthState -Hwnd $Hwnd -AllowOcr
-        Write-V2Log ("健康检查 {0}: 尺寸={1}（{2}x{3}，目标 {4}x{5}），右上角状态={6}（来源 {7}），像素就绪={8}" -f $Role, $(if ($h.SizeOk) { '正常' } else { '不符' }), $h.Window.W, $h.Window.H, (Get-V2LayoutModel).TargetW, (Get-V2LayoutModel).TargetH, $h.Mode, $h.ModeSource, $h.Ready)
+        $exp = Get-V2WindowExpectedSize -Win $h.Window -Layout (Get-V2LayoutModel)
+        Write-V2Log ("健康检查 {0}: 尺寸={1}（{2}x{3}，目标 {4}x{5}；识别模式={6}），右上角状态={7}（来源 {8}），像素就绪={9}" -f $Role, $(if ($h.SizeOk) { '正常' } else { '不符' }), $h.Window.W, $h.Window.H, $exp.W, $exp.H, $h.Window.Mode, $h.Mode, $h.ModeSource, $h.Ready)
         if ($h.SizeOk -and $h.Mode -eq 'gameFullscreen') {
             Save-V2InitState -Hwnd $Hwnd -Role $Role -Health $h
             Report-V2InitStep -Role $Role -Status 'done' -Note '初始化/健康检查通过：分辨率与游戏全屏正常'
@@ -302,12 +339,13 @@ function Get-V2WindowSummary {
     $prof = $null
     try {
         $grab = Invoke-V2Grab $Win
-        $prof = Get-V2PixelProfile -Bitmap $grab.Bitmap
+        try { $prof = Get-V2PixelProfile -Bitmap $grab.Bitmap } finally { $grab.Bitmap.Dispose() }
     } catch { }
     return [pscustomobject]@{
         Hwnd = $Win.Hwnd; Title = $Win.Title; Browser = $Win.Browser
         X = $Win.X; Y = $Win.Y; W = $Win.W; H = $Win.H
-        SizeOk = ([Math]::Abs($Win.W - $layout.TargetW) -le 6 -and [Math]::Abs($Win.H - $layout.TargetH) -le 6)
+        Mode = [string]$Win.Mode
+        SizeOk = (Test-V2WindowSizeOk -Win $Win -Layout $layout -Tolerance 6)
         Loaded = $(if ($prof) { $prof.Loaded } else { $false }); Ready = $(if ($prof) { $prof.Ready } else { $false })
         Profile = $prof
     }

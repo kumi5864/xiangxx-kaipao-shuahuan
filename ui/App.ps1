@@ -156,7 +156,7 @@ function Get-UiSelectedRoles {
 
 function Set-UiActionsBusy {
     param([bool]$Busy)
-    foreach ($key in @('BtnInit', 'BtnRecalibrate', 'BtnRoom', 'BtnCopyJoin', 'BtnBattle', 'BtnTeam', 'BtnTeamBattle', 'BtnStart', 'BtnCounter', 'BtnSwapTest', 'BtnTestToggle', 'NumLimit', 'NumBattleMax')) {
+    foreach ($key in @('BtnInit', 'BtnRecalibrate', 'BtnRoom', 'BtnCopyJoin', 'BtnBattle', 'BtnTeam', 'BtnTeamBattle', 'BtnStart', 'BtnCounter', 'BtnSwapTest', 'BtnTestToggle', 'NumLimit', 'NumBattleMax', 'BtnMaint', 'BtnAi')) {
         if ($null -ne $script:UiCtl[$key]) { $script:UiCtl[$key].Enabled = -not $Busy }
     }
     if ($null -ne $script:UiCtl.ChkAllowSwap) { $script:UiCtl.ChkAllowSwap.Enabled = -not $Busy }
@@ -171,7 +171,7 @@ function Set-UiActionsBusy {
 function Start-UiStateMonitor {
     $b = $script:UiState.Bindings
     if ($null -ne $script:UiState.Monitor) {
-        Stop-UiProcessSafe -Process $script:UiState.Monitor
+        Stop-UiProcessTree -Process $script:UiState.Monitor
         $script:UiState.Monitor = $null
     }
     if ([long]$b.Host -le 0 -and [long]$b.Guest -le 0) { return }
@@ -482,7 +482,7 @@ function Invoke-UiTick {
         try {
             if ($script:UiState.Monitor.HasExited) {
                 Add-UiLogLine '[UI] 状态监视器进程退出了，准备重启（只读状态会短暂变旧）。'
-                Stop-UiProcessSafe -Process $script:UiState.Monitor
+                Stop-UiProcessTree -Process $script:UiState.Monitor
                 $script:UiState.Monitor = $null
                 $script:UiState.MonitorSpawnedAt = (Get-Date).AddSeconds(-10)
             }
@@ -598,10 +598,25 @@ function Show-UiApp {
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = '初始化/校准只用勾选槽位；计数器改票/体力；测试展开辅助；开始读状态并循环。'
     $hint.Location = New-Object System.Drawing.Point(16, 176)
-    $hint.Size = New-Object System.Drawing.Size(676, 24)
+    $hint.Size = New-Object System.Drawing.Size(486, 24)
     $hint.Font = New-UiFont 8 $false
     $hint.ForeColor = [System.Drawing.Color]::DimGray
     $form.Controls.Add($hint)
+    $btnMaint = New-Object System.Windows.Forms.Button
+    $btnMaint.Text = '模板维护'
+    $btnMaint.Location = New-Object System.Drawing.Point(506, 172)
+    $btnMaint.Size = New-Object System.Drawing.Size(92, 26)
+    $btnMaint.Font = New-UiFont 8.5 $false
+    $btnAi = New-Object System.Windows.Forms.Button
+    $btnAi.Text = 'AI 诊断'
+    $btnAi.Location = New-Object System.Drawing.Point(602, 172)
+    $btnAi.Size = New-Object System.Drawing.Size(92, 26)
+    $btnAi.Font = New-UiFont 8.5 $false
+    $form.Controls.AddRange(@($btnMaint, $btnAi))
+    $script:UiCtl.BtnMaint = $btnMaint
+    $script:UiCtl.BtnAi = $btnAi
+    $script:UiCtl.Tip.SetToolTip($btnMaint, '游戏更新后图标变了：在维护窗口里截取当前窗口画面，选中认不出的模板，框选新图标即可重新保存（自动备份；不点击游戏）。')
+    $script:UiCtl.Tip.SetToolTip($btnAi, 'AI 诊断：导出当前现场（截图/OCR/状态/日志/模板匹配），优先调用本机 AI 命令行（Codex / DeepSeek Harness / Claude 等）生成只读排查建议；也可用 HTTP 接口或只导出诊断包。不点击游戏、不改配置。')
     $battleMaxLabel = New-Object System.Windows.Forms.Label
     $battleMaxLabel.Text = '单次战斗最长时间'
     $battleMaxLabel.Location = New-Object System.Drawing.Point(700, 176)
@@ -784,6 +799,18 @@ function Show-UiApp {
     $btnStop.Add_Click({ Invoke-UiSafe '中断按钮' { Stop-UiAutoLoop } })
     $btnCounter.Add_Click({ Invoke-UiSafe '计数器按钮' { $null = Show-UiCounterDialog -Owner $script:UiCtl.Form; Update-UiCounterSummary; Update-UiLimitView; Update-UiLoopProgress } })
     $btnSwapTest.Add_Click({ Invoke-UiSafe '主从切换测试按钮' { Invoke-UiAction -Kind 'swaptest' } })
+    $btnMaint.Add_Click({
+        Invoke-UiSafe '模板维护按钮' {
+            $b = $script:UiState.Bindings
+            Show-UiTemplateDialog -Owner $script:UiCtl.Form -HostHwnd ([long]$b.Host) -GuestHwnd ([long]$b.Guest)
+        }
+    })
+    $btnAi.Add_Click({
+        Invoke-UiSafe 'AI 诊断按钮' {
+            $b = $script:UiState.Bindings
+            Show-UiAiDialog -Owner $script:UiCtl.Form -HostHwnd ([long]$b.Host) -GuestHwnd ([long]$b.Guest)
+        }
+    })
     $btnTestToggle.Add_Click({
         Invoke-UiSafe '测试区折叠' {
             $show = -not [bool]$script:UiCtl.TestPanel.Visible
@@ -859,7 +886,7 @@ function Show-UiApp {
             try { Stop-UiProcessTree -Process $script:UiState.Worker.Process } catch { }
             try { $script:UiState.Worker.Process.Dispose() } catch { }
         }
-        Stop-UiProcessSafe -Process $script:UiState.Monitor
+        Stop-UiProcessTree -Process $script:UiState.Monitor
     })
 
     # ---- 初始绑定（首次自动发现，只在这个时点枚举窗口；定时器不枚举/不抓图） ----

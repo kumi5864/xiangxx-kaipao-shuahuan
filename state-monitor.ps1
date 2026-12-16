@@ -36,7 +36,8 @@ while ($true) {
                 throw ("窗口标题不是游戏: {0}" -f $win.Title)
             }
             $layout = Get-V2LayoutModel
-            $sizeOk = ([Math]::Abs($win.W - $layout.TargetW) -le 6 -and [Math]::Abs($win.H - $layout.TargetH) -le 6)
+            $sizeOk = Test-V2WindowSizeOk -Win $win -Layout $layout -Tolerance 6
+            $exp = Get-V2WindowExpectedSize -Win $win -Layout $layout
             $ocrPaused = $false
             try { $ocrPaused = Test-V2OcrPaused } catch { $ocrPaused = $false }
             if ($ocrPaused -ne $lastOcrPaused) {
@@ -47,7 +48,7 @@ while ($true) {
             $data = [pscustomobject]@{
                 hwnd = $hwnd; role = [string]$t.Role; updatedAt = $now; exists = $true
                 window = [pscustomobject]@{ title = $win.Title; browser = $win.Browser; x = $win.X; y = $win.Y; w = $win.W; h = $win.H }
-                target = [pscustomobject]@{ w = $layout.TargetW; h = $layout.TargetH; hostX = $layout.HostX; guestX = $layout.GuestX; y = $layout.HostY }
+                target = [pscustomobject]@{ w = $exp.W; h = $exp.H; hostX = $layout.HostX; guestX = $layout.GuestX; y = $layout.HostY }
                 sizeOk = $sizeOk
                 page = [pscustomobject]@{
                     code = $st.code; label = $st.label; dialog = $st.dialog

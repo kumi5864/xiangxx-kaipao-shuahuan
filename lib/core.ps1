@@ -14,9 +14,12 @@ $script:V2LogDir     = Join-Path $script:V2OutDir 'logs'
 $script:V2LogFile    = $null
 $script:V2Settings   = $null
 $script:V2InitConfig = $null
+$script:V2SettingsSig = ''
+$script:V2InitConfigSig = ''
 $script:V2OcrProc    = $null
 $script:V2TplCache   = @{}
 $script:V2RankLoaded = $false
+$script:V2CaptureModeCache = @{}
 
 foreach ($d in @($script:V2OutDir, $script:V2OcrDir, $script:V2LogDir)) {
     if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
@@ -24,19 +27,23 @@ foreach ($d in @($script:V2OutDir, $script:V2OcrDir, $script:V2LogDir)) {
 
 # ---------------- 配置 ----------------
 function Get-V2Settings {
-    if ($null -eq $script:V2Settings) {
-        $p = Join-Path $script:V2ConfigDir 'settings.json'
-        if (-not (Test-Path -LiteralPath $p)) { throw "找不到配置: $p" }
+    $p = Join-Path $script:V2ConfigDir 'settings.json'
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到配置: $p" }
+    $sig = Get-V2FileSignature -Path $p
+    if ($null -eq $script:V2Settings -or $script:V2SettingsSig -ne $sig) {
         $script:V2Settings = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
+        $script:V2SettingsSig = $sig
     }
     return $script:V2Settings
 }
 
 function Get-V2InitConfig {
-    if ($null -eq $script:V2InitConfig) {
-        $p = Join-Path $script:V2ConfigDir 'init.json'
-        if (-not (Test-Path -LiteralPath $p)) { throw "找不到配置: $p" }
+    $p = Join-Path $script:V2ConfigDir 'init.json'
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到配置: $p" }
+    $sig = Get-V2FileSignature -Path $p
+    if ($null -eq $script:V2InitConfig -or $script:V2InitConfigSig -ne $sig) {
         $script:V2InitConfig = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
+        $script:V2InitConfigSig = $sig
     }
     return $script:V2InitConfig
 }
@@ -44,6 +51,168 @@ function Get-V2InitConfig {
 function Resolve-V2Path([string]$p) {
     if ([IO.Path]::IsPathRooted($p)) { return $p }
     return (Join-Path $script:V2Root $p)
+}
+
+# ---------------- 文件/进程安全（无锁读图、原子写图、单实例、残留清理） ----------------
+function Read-V2FileBytesShared {
+    # 以共享方式读取整个文件后立即关闭句柄，不长期占用图片。
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $fs = $null
+    try {
+        $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        $len = [int]$fs.Length
+        $bytes = New-Object byte[] $len
+        $off = 0
+        while ($off -lt $len) {
+            $n = $fs.Read($bytes, $off, $len - $off)
+            if ($n -le 0) { break }
+            $off += $n
+        }
+        if ($off -lt $len) {
+            $trim = New-Object byte[] $off
+            [Array]::Copy($bytes, $trim, $off)
+            $bytes = $trim
+        }
+        return ,$bytes
+    } finally {
+        if ($null -ne $fs) { $fs.Dispose() }
+    }
+}
+
+function Get-V2BitmapFromFile {
+    # 读成内存位图（脱离文件/流），调用方用完 Dispose 即可；本进程不会锁住源文件。
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { throw "找不到图片: $Path" }
+    $bytes = Read-V2FileBytesShared -Path $Path
+    $ms = New-Object System.IO.MemoryStream(, $bytes)
+    try {
+        $src = [System.Drawing.Bitmap]::FromStream($ms)
+        try {
+            $copy = New-Object System.Drawing.Bitmap($src.Width, $src.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $g = [System.Drawing.Graphics]::FromImage($copy)
+            try {
+                $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+                $g.DrawImageUnscaled($src, 0, 0)
+            } finally { $g.Dispose() }
+            return $copy
+        } finally {
+            $src.Dispose()
+        }
+    } finally {
+        $ms.Dispose()
+    }
+}
+
+function Get-V2FileSignature {
+    param([string]$Path)
+    try {
+        $fi = Get-Item -LiteralPath $Path -ErrorAction Stop
+        return ('{0}|{1}|{2}' -f $fi.FullName, $fi.LastWriteTimeUtc.Ticks, $fi.Length)
+    } catch {
+        return ''
+    }
+}
+
+function Remove-V2ItemWithRetry {
+    # 删除文件/目录；被短暂占用时重试，避免残留旧 UI/子进程造成“删不掉”。
+    param([Parameter(Mandatory = $true)][string]$Path, [int]$Retries = 8, [int]$DelayMs = 150)
+    if (-not (Test-Path -LiteralPath $Path)) { return $true }
+    for ($i = 0; $i -le $Retries; $i++) {
+        try {
+            Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+            if (-not (Test-Path -LiteralPath $Path)) { return $true }
+        } catch {
+            if ($i -ge $Retries) { throw }
+        }
+        Start-Sleep -Milliseconds $DelayMs
+    }
+    return (-not (Test-Path -LiteralPath $Path))
+}
+
+function Get-V2ProcessCommandLine {
+    param([int]$ProcessId)
+    try {
+        $p = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId={0}" -f $ProcessId) -ErrorAction Stop
+        if ($null -ne $p) { return [string]$p.CommandLine }
+    } catch { }
+    return ''
+}
+
+$script:V2LeftoverScriptRegex = 'state-monitor\.ps1|auto-loop\.ps1|create-room\.ps1|copy-code\.ps1|join-room\.ps1|copy-join\.ps1|battle-round\.ps1|team-confirm\.ps1|team-battle\.ps1|swap-test\.ps1|init\.ps1|health\.ps1|unblock\.ps1|counter\.ps1'
+
+function Get-V2ProcessesForRoot {
+    # 找出属于本目录的 PowerShell 工作脚本进程 + OCR python 进程；不会返回本进程/已运行的 UI。
+    param([string]$Root = $script:V2Root, [switch]$IncludeUi)
+    $out = @()
+    $fullRoot = [IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
+    $rootPattern = [regex]::Escape($fullRoot)
+    $self = [int]$PID
+    $all = @()
+    try { $all = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop) } catch { return @() }
+    foreach ($p in $all) {
+        $procId = [int]$p.ProcessId
+        if ($procId -eq $self) { continue }
+        $cl = [string]$p.CommandLine
+        if (-not $cl) { continue }
+        if ($cl -notmatch $rootPattern) { continue }
+        $name = ([string]$p.Name).ToLowerInvariant()
+        $isOcr = ($name -like 'python*') -and ($cl -match 'ocr_daemon\.py')
+        $isWorker = (($name -like 'powershell*') -or ($name -like 'pwsh*')) -and ($cl -match '-File') -and ($cl -match $script:V2LeftoverScriptRegex)
+        $isUi = $false
+        if ($IncludeUi) {
+            $isUi = (($name -like 'powershell*') -or ($name -like 'pwsh*')) -and ($cl -match '-File') -and ($cl -match 'ui\.ps1')
+        }
+        if (-not ($isOcr -or $isWorker -or $isUi)) { continue }
+        $out += [pscustomobject]@{ ProcessId = $procId; Name = [string]$p.Name; CommandLine = $cl; IsOcr = $isOcr; IsUi = $isUi }
+    }
+    return @($out)
+}
+
+function Stop-V2ProcessTreeById {
+    param([int]$ProcessId)
+    if ($ProcessId -le 0 -or $ProcessId -eq [int]$PID) { return $false }
+    try {
+        $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+        if (-not (Test-Path -LiteralPath $taskkill)) { $taskkill = 'taskkill.exe' }
+        & $taskkill /PID $ProcessId /T /F 2>$null | Out-Null
+        return $true
+    } catch { return $false }
+}
+
+function Stop-V2LeftoverProcesses {
+    # UI 启动时清理上次异常退出留下的监视器/任务 worker/OCR daemon，避免占住截图/模板文件。
+    param([string]$Root = $script:V2Root)
+    $killed = @()
+    foreach ($p in @(Get-V2ProcessesForRoot -Root $Root)) {
+        if (Stop-V2ProcessTreeById -ProcessId ([int]$p.ProcessId)) {
+            $killed += [int]$p.ProcessId
+        }
+    }
+    return @($killed)
+}
+
+function Enter-V2UiSingleInstance {
+    # 返回 Mutex 对象表示已获得单实例锁；返回 $null 表示已有 UI 在运行。
+    param([string]$Root = $script:V2Root)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $hash = ''
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($Root).TrimEnd('\', '/').ToLowerInvariant())
+        $hash = -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') })
+    } finally { $sha.Dispose() }
+    $name = 'Local\ShuahuanV2Ui_' + $hash.Substring(0, 16)
+    $m = New-Object System.Threading.Mutex($false, $name)
+    $got = $false
+    try {
+        $got = $m.WaitOne(0)
+    } catch [System.Threading.AbandonedMutexException] {
+        $got = $true
+    } catch {
+        $got = $false
+    }
+    if (-not $got) { try { $m.Dispose() } catch { }; return $null }
+    return $m
 }
 
 # ---------------- 日志（每行带毫秒时间戳） ----------------
@@ -110,6 +279,13 @@ public static class V2Win32 {
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT rect, int size);
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT pt);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
     public static string Title(IntPtr h) {
         StringBuilder sb = new StringBuilder(512);
@@ -155,6 +331,49 @@ public static class V2Win32 {
         if (!FrameAvailable(h, out r)) { r = GetRect(h); }
         int w = r.Right - r.Left; int hh = r.Bottom - r.Top;
         return (w >= screenW - 4 && hh >= screenH - 4);
+    }
+    // 找到浏览器真正的网页内容区域（排除标签栏/地址栏/侧边栏/下载栏等浏览器 UI）。
+    // 以最大的可见渲染子窗口为准；返回屏幕坐标。
+    public static bool FindRenderViewport(IntPtr root, string classRegex, out RECT rect) {
+        RECT best = new RECT();
+        long bestArea = 0;
+        int bestRank = 0;
+        RECT rootRect = GetRect(root);
+        EnumWindowsProc cb = delegate(IntPtr h, IntPtr l) {
+            try {
+                if (!IsWindowVisible(h)) { return true; }
+                StringBuilder sb = new StringBuilder(256);
+                GetClassName(h, sb, sb.Capacity);
+                string cn = sb.ToString();
+                if (!System.Text.RegularExpressions.Regex.IsMatch(cn, classRegex, System.Text.RegularExpressions.RegexOptions.IgnoreCase)) { return true; }
+                RECT r;
+                if (!GetWindowRect(h, out r)) { return true; }
+                long w = r.Right - r.Left; long hh = r.Bottom - r.Top;
+                if (w < 50 || hh < 50) { return true; }
+                if (r.Left < rootRect.Left - 2 || r.Top < rootRect.Top - 2 || r.Right > rootRect.Right + 2 || r.Bottom > rootRect.Bottom + 2) { return true; }
+                long area = w * hh;
+                // 优先真正的 RenderWidgetHost（网页内容），D3D 包装窗口只在没有时使用。
+                int rank = System.Text.RegularExpressions.Regex.IsMatch(cn, "RenderWidgetHost", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? 2 : 1;
+                if (rank > bestRank || (rank == bestRank && area > bestArea)) { bestRank = rank; bestArea = area; best = r; }
+            } catch { }
+            return true;
+        };
+        EnumChildWindows(root, cb, IntPtr.Zero);
+        if (bestArea > 0) { rect = best; return true; }
+        rect = new RECT();
+        return false;
+    }
+    public static bool GetClientViewport(IntPtr root, out RECT rect) {
+        RECT cr;
+        if (!GetClientRect(root, out cr)) { rect = new RECT(); return false; }
+        POINT p = new POINT();
+        p.X = 0; p.Y = 0;
+        if (!ClientToScreen(root, ref p)) { rect = new RECT(); return false; }
+        rect = new RECT();
+        rect.Left = p.X; rect.Top = p.Y;
+        rect.Right = p.X + (cr.Right - cr.Left);
+        rect.Bottom = p.Y + (cr.Bottom - cr.Top);
+        return true;
     }
 }
 
@@ -341,7 +560,7 @@ function Get-V2LayoutModel {
     }
 }
 
-function Get-V2Window {
+function Get-V2WindowReal {
     param([long]$Hwnd)
     Initialize-V2RankCore
     $h = [IntPtr]$Hwnd
@@ -371,6 +590,223 @@ function Get-V2Window {
         RawW = [int]($raw.Right - $raw.Left); RawH = [int]($raw.Bottom - $raw.Top)
         IsZoomed = [bool][V2Win32]::IsZoomed($h)
     }
+}
+
+# ---------------- 浏览器网页内容区（真实游戏画布）几何 ----------------
+function Get-V2ReferenceCanvas {
+    $cfg = Get-V2InitConfig
+    $left = [double]$cfg.canvas.left
+    $top = [double]$cfg.canvas.top
+    $width = [double]$cfg.canvas.width
+    $aspect = [double]$cfg.canvas.aspect
+    if ($width -le 0 -or $aspect -le 0) { throw 'config\init.json 的 canvas.width / canvas.aspect 无效。' }
+    return [pscustomobject]@{
+        Left = $left; Top = $top; Width = $width; Height = ($width / $aspect); Aspect = $aspect
+        RefW = [double]$cfg.reference.width; RefH = [double]$cfg.reference.height
+    }
+}
+
+function Get-V2ViewportClassRegex {
+    $default = 'Chrome_RenderWidgetHostHWND|Intermediate D3D Window|RenderWidgetHost'
+    try {
+        $s = Get-V2Settings
+        if ($s.window.PSObject.Properties['viewportClassRegex'] -and $s.window.viewportClassRegex) {
+            return [string]$s.window.viewportClassRegex
+        }
+    } catch { }
+    return $default
+}
+
+function Get-V2CanvasFitRect {
+    # 游戏画布在网页内容区内保持固定宽高比、居中显示（类似 object-fit: contain）。
+    param([double]$ViewportX, [double]$ViewportY, [double]$ViewportW, [double]$ViewportH, [double]$Aspect = 0.6)
+    if ($ViewportW -le 0 -or $ViewportH -le 0 -or $Aspect -le 0) {
+        return [pscustomobject]@{ X = 0; Y = 0; W = 0; H = 0 }
+    }
+    $w = $ViewportW; $h = $ViewportW / $Aspect
+    if ($h -gt $ViewportH) { $h = $ViewportH; $w = $ViewportH * $Aspect }
+    if ($w -gt $ViewportW) { $w = $ViewportW; $h = $w / $Aspect }
+    $w = [Math]::Max(1.0, $w); $h = [Math]::Max(1.0, $h)
+    $x = $ViewportX + ($ViewportW - $w) / 2.0
+    $y = $ViewportY + ($ViewportH - $h) / 2.0
+    return [pscustomobject]@{
+        X = [int][Math]::Round($x); Y = [int][Math]::Round($y)
+        W = [int][Math]::Round($w); H = [int][Math]::Round($h)
+    }
+}
+
+function Measure-V2WindowViewport {
+    # 返回浏览器真正的网页内容区域（屏幕坐标，排除标签栏/地址栏/侧边栏/底部栏等浏览器 UI）。
+    param($Real)
+    $vr = New-Object V2Win32+RECT
+    $ok = $false
+    try { $ok = [V2Win32]::FindRenderViewport([IntPtr]$Real.Hwnd, (Get-V2ViewportClassRegex), [ref]$vr) } catch { $ok = $false }
+    if (-not $ok) { return $null }
+    $w = [int]($vr.Right - $vr.Left); $h = [int]($vr.Bottom - $vr.Top)
+    if ($w -lt 50 -or $h -lt 50) { return $null }
+    return [pscustomobject]@{ X = [int]$vr.Left; Y = [int]$vr.Top; W = $w; H = $h; Source = 'child' }
+}
+
+function Get-V2WindowGeometry {
+    # 由真实窗口算出：网页内容区 + 实际游戏画布 + 虚拟参考坐标（仍按 740x1308 参考帧）。
+    param($Real)
+    $vp = Measure-V2WindowViewport -Real $Real
+    if ($null -eq $vp) {
+        return [pscustomobject]@{ Ok = $false; Why = '未找到浏览器网页内容区域（仅支持 Edge/Chrome 的渲染子窗口）'; Viewport = $null; Canvas = $null; Capture = $null; Virtual = $null }
+    }
+    return (New-V2GeometryFromViewport -Viewport $vp -Reference (Get-V2ReferenceCanvas))
+}
+
+function New-V2GeometryFromViewport {
+    # 纯计算（不访问窗口）：由网页内容区矩形 + 参考画布算出实际游戏画布和虚拟参考帧。
+    param($Viewport, $Reference = $null)
+    if ($null -eq $Reference) { $Reference = Get-V2ReferenceCanvas }
+    $ref = $Reference
+    $vp = $Viewport
+    if ($null -eq $vp -or [int]$vp.W -lt 50 -or [int]$vp.H -lt 50) {
+        return [pscustomobject]@{ Ok = $false; Why = '网页内容区域太小'; Viewport = $vp; Canvas = $null; Capture = $null; Virtual = $null }
+    }
+    $canvas = Get-V2CanvasFitRect -ViewportX $vp.X -ViewportY $vp.Y -ViewportW $vp.W -ViewportH $vp.H -Aspect $ref.Aspect
+    if ($canvas.W -le 0 -or $canvas.H -le 0) {
+        return [pscustomobject]@{ Ok = $false; Why = '网页内容区域太小'; Viewport = $vp; Canvas = $null; Capture = $null; Virtual = $null }
+    }
+    $scale = [double]$canvas.W / $ref.Width
+    $virtW = [int][Math]::Round($ref.RefW * $scale)
+    $virtH = [int][Math]::Round($ref.RefH * $scale)
+    $destX = [int][Math]::Round($ref.Left * $scale)
+    $destY = [int][Math]::Round($ref.Top * $scale)
+    $capture = [pscustomobject]@{
+        X = [int]$canvas.X; Y = [int]$canvas.Y; W = [int]$canvas.W; H = [int]$canvas.H
+        DestX = $destX; DestY = $destY; DestW = [int]$canvas.W; DestH = [int]$canvas.H
+        VirtualW = $virtW; VirtualH = $virtH
+    }
+    $virtual = [pscustomobject]@{ X = [int]($canvas.X - $destX); Y = [int]($canvas.Y - $destY); W = $virtW; H = $virtH }
+    return [pscustomobject]@{
+        Ok = $true; Why = ''; Viewport = $vp; Canvas = $canvas; Capture = $capture; Virtual = $virtual
+        Scale = $scale; VirtualW = $virtW; VirtualH = $virtH; Reference = $ref
+    }
+}
+
+function Get-V2GeomDir {
+    $d = Join-Path $script:V2OutDir 'geom'
+    if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+    return $d
+}
+
+function Get-V2CaptureModePath {
+    param([long]$Hwnd)
+    return (Join-Path (Get-V2GeomDir) ('capture_' + $Hwnd + '.json'))
+}
+
+function Get-V2WindowProcessId {
+    param([long]$Hwnd)
+    try {
+        $p = [uint32]0
+        [void][V2Win32]::GetWindowThreadProcessId([IntPtr]$Hwnd, [ref]$p)
+        return [int]$p
+    } catch { return 0 }
+}
+
+function Get-V2CaptureModeInfo {
+    param([long]$Hwnd)
+    $key = [string]$Hwnd
+    $p = Get-V2CaptureModePath -Hwnd $Hwnd
+    $sig = 'none'
+    if (Test-Path -LiteralPath $p) {
+        try { $sig = [string](Get-Item -LiteralPath $p -ErrorAction Stop).LastWriteTimeUtc.Ticks } catch { $sig = 'none' }
+    }
+    if ($script:V2CaptureModeCache.ContainsKey($key) -and $script:V2CaptureModeCache[$key].Sig -eq $sig) {
+        return $script:V2CaptureModeCache[$key].Info
+    }
+    $info = [pscustomobject]@{ Mode = 'raw'; TargetW = 0; TargetH = 0 }
+    if ($sig -ne 'none') {
+        try {
+            $d = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
+            if ($null -ne $d -and [string]$d.mode -eq 'canvas') {
+                # 同一个 hwnd 可能被新浏览器窗口复用：进程号变了就视为旧记录，按 raw 处理。
+                $savedPid = 0
+                if ($d.PSObject.Properties['pid']) { try { $savedPid = [int]$d.pid } catch { $savedPid = 0 } }
+                $curPid = Get-V2WindowProcessId -Hwnd $Hwnd
+                if ($savedPid -le 0 -or $curPid -eq 0 -or $savedPid -eq $curPid) {
+                    $info = [pscustomobject]@{ Mode = 'canvas'; TargetW = [int]$d.targetW; TargetH = [int]$d.targetH }
+                }
+            }
+        } catch { $info = [pscustomobject]@{ Mode = 'raw'; TargetW = 0; TargetH = 0 } }
+    }
+    $script:V2CaptureModeCache[$key] = [pscustomobject]@{ Sig = $sig; Info = $info }
+    return $info
+}
+
+function Get-V2CaptureMode {
+    param([long]$Hwnd)
+    return [string](Get-V2CaptureModeInfo -Hwnd $Hwnd).Mode
+}
+
+function Set-V2CaptureMode {
+    param([long]$Hwnd, [ValidateSet('canvas', 'raw')][string]$Mode, [int]$TargetW = 0, [int]$TargetH = 0)
+    $p = Get-V2CaptureModePath -Hwnd $Hwnd
+    $data = [pscustomobject]@{
+        hwnd = [long]$Hwnd; pid = (Get-V2WindowProcessId -Hwnd $Hwnd); mode = $Mode; canvasAspect = (Get-V2ReferenceCanvas).Aspect
+        targetW = [int]$TargetW; targetH = [int]$TargetH
+        updatedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff')
+    }
+    Write-V2JsonAtomic -Path $p -Data $data
+    $sig = [string](Get-Item -LiteralPath $p).LastWriteTimeUtc.Ticks
+    $info = [pscustomobject]@{ Mode = $Mode; TargetW = [int]$TargetW; TargetH = [int]$TargetH }
+    $script:V2CaptureModeCache[[string]$Hwnd] = [pscustomobject]@{ Sig = $sig; Info = $info }
+}
+
+function New-V2CanvasWindowObject {
+    param($Real, $Geo)
+    $v = $Geo.Virtual
+    return [pscustomobject]@{
+        Hwnd = $Real.Hwnd; Title = $Real.Title; Browser = $Real.Browser
+        X = [int]$v.X; Y = [int]$v.Y; W = [int]$v.W; H = [int]$v.H
+        RawX = $Real.RawX; RawY = $Real.RawY; RawW = $Real.RawW; RawH = $Real.RawH
+        IsZoomed = $Real.IsZoomed
+        Mode = 'canvas'; RealX = $Real.X; RealY = $Real.Y; RealW = $Real.W; RealH = $Real.H
+        Capture = $Geo.Capture; Viewport = $Geo.Viewport; Scale = $Geo.Scale; Geometry = $Geo
+    }
+}
+
+function Get-V2Window {
+    param([long]$Hwnd)
+    $real = Get-V2WindowReal -Hwnd $Hwnd
+    if ((Get-V2CaptureMode -Hwnd $Hwnd) -eq 'canvas') {
+        try {
+            $geo = Get-V2WindowGeometry -Real $real
+            if ($geo.Ok) { return (New-V2CanvasWindowObject -Real $real -Geo $geo) }
+        } catch { }
+        # 画布模式测不到网页内容区域时退回整窗坐标，调用方会按原始行为处理。
+    }
+    return [pscustomobject]@{
+        Hwnd = $real.Hwnd; Title = $real.Title; Browser = $real.Browser
+        X = $real.X; Y = $real.Y; W = $real.W; H = $real.H
+        RawX = $real.RawX; RawY = $real.RawY; RawW = $real.RawW; RawH = $real.RawH
+        IsZoomed = $real.IsZoomed
+        Mode = 'raw'; RealX = $real.X; RealY = $real.Y; RealW = $real.W; RealH = $real.H
+        Capture = $null; Viewport = $null; Scale = 1.0; Geometry = $null
+    }
+}
+
+function Get-V2WindowExpectedSize {
+    # 画布模式下以初始化时记录的目标虚拟尺寸为准；整窗模式沿用固定 740x1308 布局。
+    param($Win, $Layout = $null)
+    if ($null -eq $Layout) { $Layout = Get-V2LayoutModel }
+    if ([string]$Win.Mode -eq 'canvas' -and $null -ne $Win.PSObject.Properties['Hwnd']) {
+        $info = Get-V2CaptureModeInfo -Hwnd ([long]$Win.Hwnd)
+        if ([int]$info.TargetW -gt 0 -and [int]$info.TargetH -gt 0) {
+            return [pscustomobject]@{ W = [int]$info.TargetW; H = [int]$info.TargetH; Source = 'capture-mode' }
+        }
+    }
+    return [pscustomobject]@{ W = [int]$Layout.TargetW; H = [int]$Layout.TargetH; Source = 'layout' }
+}
+
+function Test-V2WindowSizeOk {
+    param($Win, $Layout = $null, [int]$Tolerance = 6)
+    if ($null -eq $Win) { return $false }
+    $exp = Get-V2WindowExpectedSize -Win $Win -Layout $Layout
+    return ([Math]::Abs([int]$Win.W - [int]$exp.W) -le $Tolerance -and [Math]::Abs([int]$Win.H - [int]$exp.H) -le $Tolerance)
 }
 
 function Get-V2GameWindows {
@@ -484,8 +920,10 @@ function Start-V2OcrDaemon {
 
 function Stop-V2OcrDaemon {
     if ($null -ne $script:V2OcrProc) {
+        $proc = $script:V2OcrProc
         try { $script:V2OcrProc.StandardInput.Close() } catch { }
-        try { if (-not $script:V2OcrProc.HasExited) { $script:V2OcrProc.Kill() } } catch { }
+        try { if (-not $proc.HasExited) { $proc.Kill(); [void]$proc.WaitForExit(1500) } } catch { }
+        try { $proc.Dispose() } catch { }
         $script:V2OcrProc = $null
     }
 }
@@ -521,6 +959,7 @@ function Get-V2TopOcr {
     param($Win, [string]$Tag = 'top')
     $cfg = Get-V2InitConfig
     $batch = Invoke-V2Grab $Win
+    $png = ''
     try {
         $fracW = 0.5; $fracH = 0.45
         if ($null -ne $cfg.fullscreen.ocrCropW) { $fracW = [double]$cfg.fullscreen.ocrCropW }
@@ -529,12 +968,15 @@ function Get-V2TopOcr {
         $ch = [int]($batch.Bitmap.Height * $fracH)
         $ox = [int]($batch.Bitmap.Width - $cw)
         $crop = $batch.Bitmap.Clone((New-Object System.Drawing.Rectangle($ox, 0, $cw, $ch)), $batch.Bitmap.PixelFormat)
-        $png = Join-Path $script:V2OcrDir ('{0}_{1}.png' -f $Win.Hwnd, $Tag)
+        if (-not (Test-Path -LiteralPath $script:V2OcrDir)) { New-Item -ItemType Directory -Force -Path $script:V2OcrDir | Out-Null }
+        # 唯一临时文件名：多进程/并发 OCR 不会争用同一个 PNG，也不会互相锁住。
+        $png = Join-Path $script:V2OcrDir ('ocr_{0}_{1}_{2}_{3}.png' -f $Win.Hwnd, $Tag, $PID, [guid]::NewGuid().ToString('N'))
         try { $crop.Save($png, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
+        $boxes = @(Invoke-V2Ocr -PngPath $png)
     } finally {
         $batch.Bitmap.Dispose()
+        if ($png) { try { Remove-Item -LiteralPath $png -Force -ErrorAction SilentlyContinue } catch { } }
     }
-    $boxes = @(Invoke-V2Ocr -PngPath $png)
     return [pscustomobject]@{ Boxes = $boxes; OriginX = $ox; OriginY = 0; Path = $png }
 }
 
@@ -581,28 +1023,104 @@ function Get-V2OcrFullscreenHit {
 function Invoke-V2Grab {
     param($Win)
     Initialize-V2RankCore
+    if ([string]$Win.Mode -eq 'canvas' -and $null -ne $Win.Capture) {
+        $c = $Win.Capture
+        # 只抓真正的游戏画布（网页内容区里的等比画布），再放回虚拟参考坐标帧。
+        # 浏览器侧边栏/标签栏/地址栏/底部栏都不参与识别，也不影响点击坐标换算。
+        $raw = [RankCore]::Grab([int]$c.X, [int]$c.Y, [int]$c.W, [int]$c.H)
+        if ($null -eq $raw) { throw ("抓图失败（hwnd={0}，游戏画布区域）" -f $Win.Hwnd) }
+        try { $bmp = New-V2CanvasCompositeBitmap -Bitmap $raw -Capture $c } finally { $raw.Dispose() }
+        return [pscustomobject]@{ Bitmap = $bmp; W = [int]$bmp.Width; H = [int]$bmp.Height }
+    }
     $bmp = [RankCore]::Grab([int]$Win.X, [int]$Win.Y, [int]$Win.W, [int]$Win.H)
     if ($null -eq $bmp) { throw ("抓图失败（hwnd={0}）" -f $Win.Hwnd) }
     return [pscustomobject]@{ Bitmap = $bmp; W = [int]$bmp.Width; H = [int]$bmp.Height }
+}
+
+function New-V2CanvasCompositeBitmap {
+    # 把实际游戏画布截图放回虚拟参考帧（用于测试与 Invoke-V2Grab）。
+    param($Bitmap, $Capture)
+    $c = $Capture
+    $bmp = New-Object System.Drawing.Bitmap([int]$c.VirtualW, [int]$c.VirtualH, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    try {
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        try {
+            $g.Clear([System.Drawing.Color]::Black)
+            if ($Bitmap.Width -eq $c.DestW -and $Bitmap.Height -eq $c.DestH) {
+                $g.DrawImageUnscaled($Bitmap, [int]$c.DestX, [int]$c.DestY)
+            } else {
+                $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                $g.DrawImage($Bitmap, (New-Object System.Drawing.Rectangle([int]$c.DestX, [int]$c.DestY, [int]$c.DestW, [int]$c.DestH)), 0, 0, $Bitmap.Width, $Bitmap.Height, [System.Drawing.GraphicsUnit]::Pixel)
+            }
+        } finally { $g.Dispose() }
+        return $bmp
+    } catch {
+        $bmp.Dispose()
+        throw
+    }
 }
 
 function Save-V2Bitmap {
     param($Bitmap, [string]$Path)
     $dir = Split-Path -Parent $Path
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    $Bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+    # 先写唯一临时文件，再原子替换目标；目标短暂被其他进程读取时重试，避免 GDI+ 直接覆盖失败。
+    $tmp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp.png'
+    try {
+        $Bitmap.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
+        for ($i = 0; $i -lt 8; $i++) {
+            try {
+                if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [System.Management.Automation.Language.NullString]::Value) }
+                else { [IO.File]::Move($tmp, $Path) }
+                return
+            } catch {
+                Start-Sleep -Milliseconds 80
+            }
+        }
+        throw ("保存图片失败（目标被占用？）: {0}" -f $Path)
+    } finally {
+        if (Test-Path -LiteralPath $tmp) { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
+    }
+}
+
+function Write-V2BytesAtomic {
+    # 原子写二进制文件（图片/配置备份）：唯一临时文件 + 替换重试。
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][byte[]]$Bytes)
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $tmp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    try {
+        [IO.File]::WriteAllBytes($tmp, $Bytes)
+        for ($i = 0; $i -lt 8; $i++) {
+            try {
+                if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [System.Management.Automation.Language.NullString]::Value) }
+                else { [IO.File]::Move($tmp, $Path) }
+                return
+            } catch { Start-Sleep -Milliseconds 80 }
+        }
+        throw ("写入文件失败（目标被占用？）: {0}" -f $Path)
+    } finally {
+        if (Test-Path -LiteralPath $tmp) { try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { } }
+    }
 }
 
 function Get-V2TemplateBitmap {
     param([string]$Name, [double]$Scale = 1.0)
-    $key = ('{0}|{1:F3}' -f $Name, $Scale)
-    if ($script:V2TplCache.ContainsKey($key)) { return $script:V2TplCache[$key] }
     $cfg = Get-V2InitConfig
     $entry = $cfg.templates.$Name
     if ($null -eq $entry) { throw "模板配置缺失: $Name" }
     $file = Join-Path $script:V2TplDir ([string]$entry.file)
     if (-not (Test-Path -LiteralPath $file)) { throw "找不到模板图: $file" }
-    $bmp = [System.Drawing.Bitmap]::FromFile($file)
+    $key = ('{0}|{1:F3}' -f $Name, $Scale)
+    $sig = Get-V2FileSignature -Path $file
+    if ($script:V2TplCache.ContainsKey($key)) {
+        $cached = $script:V2TplCache[$key]
+        if ($null -ne $cached -and $cached.Sig -eq $sig -and $null -ne $cached.Bitmap) { return $cached.Bitmap }
+        try { if ($null -ne $cached -and $null -ne $cached.Bitmap) { $cached.Bitmap.Dispose() } } catch { }
+        $script:V2TplCache.Remove($key)
+    }
+    $bmp = Get-V2BitmapFromFile -Path $file
     if ([Math]::Abs($Scale - 1.0) -gt 0.01) {
         Initialize-V2RankCore
         try {
@@ -611,7 +1129,7 @@ function Get-V2TemplateBitmap {
             $bmp = $scaled
         } catch { }
     }
-    $script:V2TplCache[$key] = $bmp
+    $script:V2TplCache[$key] = [pscustomobject]@{ Sig = $sig; Bitmap = $bmp }
     return $bmp
 }
 
@@ -728,30 +1246,202 @@ function Get-V2WindowRolePosition {
     return [pscustomobject]@{ X = $Layout.GuestX; Y = $Layout.GuestY }
 }
 
+function Get-V2FixedCanvasPlan {
+    # 计算：为了让浏览器网页内容区正好等于目标画布（保持 0.6 宽高比、等比缩放），
+    # 浏览器外框应该多大、放在哪里。浏览器侧边栏/工具栏等额外占用只影响外框尺寸。
+    param(
+        $Layout, [double]$ChromeW, [double]$ChromeH,
+        $WorkingArea = $null, [string]$Role = 'host',
+        [double]$MinScale = 0.35, [double]$MinFrameX = 0
+    )
+    if ($null -eq $WorkingArea) { $WorkingArea = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea }
+    $settings = Get-V2Settings
+    $mx = [int]$settings.window.marginX
+    $my = [int]$settings.window.marginY
+    $ref = Get-V2ReferenceCanvas
+    $slotW = [int][Math]::Floor(([double]$WorkingArea.Width - [double]$Layout.Gap - $mx * 2) / 2.0)
+    $maxOuterH = [int][Math]::Floor([double]$WorkingArea.Height - $my * 2)
+    $sLayout = [double]$Layout.TargetW / [double]$settings.window.width
+    $cw = [Math]::Max(0.0, [double]$ChromeW)
+    $ch = [Math]::Max(0.0, [double]$ChromeH)
+    $sW = ([double]$slotW - $cw) / $ref.Width
+    $sH = ([double]$maxOuterH - $ch) / $ref.Height
+    $scale = [Math]::Min($sLayout, [Math]::Min($sW, $sH))
+    if ($slotW -le 120 -or $maxOuterH -le 120 -or $scale -lt $MinScale) {
+        $reason = ("浏览器界面/工具栏占用太大，无法给游戏留出可识别的画布：浏览器额外占用 {0:F0}x{1:F0}，单个窗口可用 {2}x{3}，算出缩放 {4:F2}。请关闭或缩窄浏览器侧边栏、开发者工具、下载栏/底部栏后重试。" -f $cw, $ch, $slotW, $maxOuterH, $scale)
+        return [pscustomobject]@{ Ok = $false; Reason = $reason; Scale = $scale; CanvasW = 0.0; CanvasH = 0.0; OuterW = 0.0; OuterH = 0.0; FrameX = 0.0; FrameY = 0.0 }
+    }
+    $canvasW = $ref.Width * $scale
+    $canvasH = $ref.Height * $scale
+    $outerW = $canvasW + $cw
+    $outerH = $canvasH + $ch
+    # 位置保持最开始的排法：房主贴左留边距；从机紧挨房主右侧（至少保持原 GuestX）。
+    $frameX = [double]$WorkingArea.X + $mx
+    if ($Role -ne 'host') {
+        $origGuestX = [double]$WorkingArea.X + $mx + [double]$Layout.TargetW + [double]$Layout.Gap
+        $frameX = $origGuestX
+        if ($MinFrameX -gt $frameX) { $frameX = $MinFrameX }
+        $limitX = [double]$WorkingArea.X + [double]$WorkingArea.Width - $mx - $outerW
+        if ($frameX -gt $limitX) { $frameX = $limitX }
+        if ($frameX -lt ([double]$WorkingArea.X + $mx)) { $frameX = [double]$WorkingArea.X + $mx }
+    }
+    $frameY = [double]$WorkingArea.Y + $my
+    return [pscustomobject]@{
+        Ok = $true; Reason = ''; Scale = $scale
+        CanvasW = $canvasW; CanvasH = $canvasH; OuterW = $outerW; OuterH = $outerH
+        FrameX = $frameX; FrameY = $frameY
+        ChromeW = $cw; ChromeH = $ch; SlotW = $slotW; MaxOuterH = $maxOuterH
+    }
+}
+
+function Get-V2HostLayoutHintPath {
+    return (Join-Path (Get-V2GeomDir) 'latest_host.json')
+}
+
+function Save-V2HostLayoutHint {
+    # 记录当前房主窗口的外框位置，供从机初始化时紧挨房主右侧摆放（不重叠）。
+    param([long]$Hwnd, $Win)
+    $data = [pscustomobject]@{
+        hwnd = [long]$Hwnd; x = [int]$Win.X; y = [int]$Win.Y; w = [int]$Win.W; h = [int]$Win.H
+        updatedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff')
+    }
+    Write-V2JsonAtomic -Path (Get-V2HostLayoutHintPath) -Data $data
+}
+
+function Get-V2HostRightEdge {
+    # 返回房主窗口当前右边界（屏幕坐标）；记录失效/窗口不存在时返回 0。
+    $d = Read-V2Json -Path (Get-V2HostLayoutHintPath)
+    if ($null -eq $d) { return 0 }
+    $hw = 0
+    try { $hw = [long]$d.hwnd } catch { $hw = 0 }
+    if ($hw -le 0) { return 0 }
+    try {
+        $real = Get-V2WindowReal -Hwnd $hw
+        if (-not ($real.Title -like '*向僵尸开炮*' -or $real.Title -like '*向僵*开炮*')) { return 0 }
+        return [double]($real.X + $real.W)
+    } catch { return 0 }
+}
+
 function Set-V2WindowFixed {
     param([long]$Hwnd, [string]$Role)
     $layout = Get-V2LayoutModel
     $pos = Get-V2WindowRolePosition -Layout $layout -Role $Role
     $win = Get-V2Window $Hwnd
     [void](Invoke-V2Focus $win)
-    # 先取消最大化/全屏状态，再用“可见区域 = 目标尺寸”的经验边框修正设置。
+    # 先取消最大化/全屏状态。
     [void][V2Win32]::ShowWindow([IntPtr]$Hwnd, 9)
     Start-Sleep -Milliseconds 250
     $flags = 0x0004 -bor 0x0010
+
+    # 新方式：量出浏览器真正的网页内容区；若它被侧边栏/工具栏等压窄导致宽高比不对，
+    # 自动把浏览器外框调大，让内容区回到目标画布宽高比（0.6）。这样游戏画面不拉伸，
+    # 旧模板/坐标也继续适用；用户不需要自己关侧边栏。
+    $maxIters = 6
+    $converged = $false
+    $noViewport = $false
+    $lastPlan = $null
+    $lastSeen = ''
+    $minFrameX = 0.0
+    if ($Role -ne 'host') {
+        try {
+            $hostRight = Get-V2HostRightEdge
+            if ($hostRight -gt 0) { $minFrameX = $hostRight + [double]$layout.Gap }
+        } catch { $minFrameX = 0.0 }
+    }
+    for ($iter = 0; $iter -lt $maxIters; $iter++) {
+        $real = Get-V2WindowReal -Hwnd $Hwnd
+        $vp = Measure-V2WindowViewport -Real $real
+        if ($null -eq $vp) { $noViewport = $true; break }
+        $chromeW = [Math]::Max(0.0, [double]$real.W - [double]$vp.W)
+        $chromeH = [Math]::Max(0.0, [double]$real.H - [double]$vp.H)
+        $plan = Get-V2FixedCanvasPlan -Layout $layout -ChromeW $chromeW -ChromeH $chromeH -Role $Role -MinFrameX $minFrameX
+        if (-not $plan.Ok) { throw $plan.Reason }
+        $lastPlan = $plan
+        $lastSeen = ("外框 {0}x{1} @({2},{3})，网页内容区 {4}x{5}，浏览器 UI 额外 {6:F0}x{7:F0}" -f $real.W, $real.H, $real.X, $real.Y, $vp.W, $vp.H, $chromeW, $chromeH)
+        $posOk = ([Math]::Abs($real.X - $plan.FrameX) -le 6 -and [Math]::Abs($real.Y - $plan.FrameY) -le 6)
+        $sizeOk = ([Math]::Abs($vp.W - $plan.CanvasW) -le 6 -and [Math]::Abs($vp.H - $plan.CanvasH) -le 6)
+        if ($posOk -and $sizeOk) { $converged = $true; break }
+        # SetWindowPos 用的是窗口原始矩形（含不可见边框）；按当前 raw/frame 差值换算。
+        $dx = [double]($real.RawX - $real.X); $dy = [double]($real.RawY - $real.Y)
+        $dw = [double]($real.RawW - $real.W); $dh = [double]($real.RawH - $real.H)
+        $cmdX = [int][Math]::Round($plan.FrameX + $dx)
+        $cmdY = [int][Math]::Round($plan.FrameY + $dy)
+        $cmdW = [int][Math]::Round($plan.OuterW + $dw)
+        $cmdH = [int][Math]::Round($plan.OuterH + $dh)
+        if ($iter -eq 0) {
+            Write-V2Log ("{0}：按网页内容区调整浏览器窗口（目标画布 {1:F0}x{2:F0}，缩放 {3:F3}；浏览器 UI 额外占用 {4:F0}x{5:F0}）" -f $Role, $plan.CanvasW, $plan.CanvasH, $plan.Scale, $chromeW, $chromeH)
+        }
+        [void][V2Win32]::SetWindowPos([IntPtr]$Hwnd, [IntPtr]::Zero, $cmdX, $cmdY, $cmdW, $cmdH, $flags)
+        Start-Sleep -Milliseconds 500
+    }
+    if ($converged) {
+        $w2 = Get-V2WindowReal -Hwnd $Hwnd
+        $vp2 = Measure-V2WindowViewport -Real $w2
+        Write-V2Log ("窗口已固定（按网页内容区）: {0} 外框 @({1},{2}) {3}x{4}；网页内容区 @({5},{6}) {7}x{8}；画布 {9:F0}x{10:F0}，缩放 {11:F3}" -f $Role, $w2.X, $w2.Y, $w2.W, $w2.H, $vp2.X, $vp2.Y, $vp2.W, $vp2.H, $lastPlan.CanvasW, $lastPlan.CanvasH, $lastPlan.Scale) 'OK'
+        if ($Role -eq 'host') { try { Save-V2HostLayoutHint -Hwnd $Hwnd -Win $w2 } catch { } }
+        return $w2
+    }
+    if (-not $noViewport) {
+        $cwTxt = if ($null -ne $lastPlan) { [string][int]$lastPlan.CanvasW } else { '?' }
+        $chTxt = if ($null -ne $lastPlan) { [string][int]$lastPlan.CanvasH } else { '?' }
+        throw ("无法把浏览器窗口调整到可识别的画布尺寸（尝试 {0} 次仍未到位）：{1}。目标画布约 {2}x{3}。浏览器可能限制了最小/最大窗口，或侧边栏/开发者工具/下载栏占用过多；请关闭或缩窄后重试。" -f $maxIters, $lastSeen, $cwTxt, $chTxt)
+    }
+
+    # 找不到 Chromium 渲染子窗口：沿用旧的整窗固定方式。
+    Write-V2Log ("{0}：未识别到浏览器网页内容区，退回整窗固定尺寸（浏览器 UI 会影响识别）" -f $Role) 'WARN'
     [void][V2Win32]::SetWindowPos([IntPtr]$Hwnd, [IntPtr]::Zero, ($pos.X - 8), $pos.Y, ($layout.TargetW + 16), ($layout.TargetH + 8), $flags)
     Start-Sleep -Milliseconds 700
-    $w2 = Get-V2Window $Hwnd
+    $w2 = Get-V2WindowReal -Hwnd $Hwnd
     if ([Math]::Abs($w2.W - $layout.TargetW) -gt 6 -or [Math]::Abs($w2.H - $layout.TargetH) -gt 6) {
         Write-V2Log ("窗口尺寸偏差，重试设置: 期望 {0}x{1}，实际 {2}x{3}" -f $layout.TargetW, $layout.TargetH, $w2.W, $w2.H) 'WARN'
         [void][V2Win32]::SetWindowPos([IntPtr]$Hwnd, [IntPtr]::Zero, ($pos.X - 8), $pos.Y, ($layout.TargetW + 16), ($layout.TargetH + 8), $flags)
         Start-Sleep -Milliseconds 600
-        $w2 = Get-V2Window $Hwnd
+        $w2 = Get-V2WindowReal -Hwnd $Hwnd
     }
     if ([Math]::Abs($w2.W - $layout.TargetW) -gt 8 -or [Math]::Abs($w2.H - $layout.TargetH) -gt 8) {
         throw ("无法把窗口设成固定尺寸：期望 {0}x{1}，实际 {2}x{3}（浏览器可能限制了最小宽度）" -f $layout.TargetW, $layout.TargetH, $w2.W, $w2.H)
     }
     Write-V2Log ("窗口已固定: {0} @({1},{2}) {3}x{4}" -f $Role, $w2.X, $w2.Y, $w2.W, $w2.H) 'OK'
+    if ($Role -eq 'host') { try { Save-V2HostLayoutHint -Hwnd $Hwnd -Win $w2 } catch { } }
     return $w2
+}
+
+function Test-V2CanvasGameFullscreen {
+    # 用“按画布归一化”的截图判断当前是否处于游戏网页全屏；只读抓图，不点击。
+    param([long]$Hwnd)
+    try {
+        $real = Get-V2WindowReal -Hwnd $Hwnd
+        $geo = Get-V2WindowGeometry -Real $real
+        if (-not $geo.Ok) { return $false }
+        $w = New-V2CanvasWindowObject -Real $real -Geo $geo
+        $g = Invoke-V2Grab $w
+        try {
+            $hint = Get-V2ButtonHint -Bitmap $g.Bitmap
+            return ([string]$hint.Mode -eq 'gameFullscreen')
+        } finally { $g.Bitmap.Dispose() }
+    } catch { return $false }
+}
+
+function Sync-V2CaptureMode {
+    # 校准后/健康检查前调用：有网页全屏特征 → canvas，否则 raw。
+    param([long]$Hwnd)
+    try {
+        $real = Get-V2WindowReal -Hwnd $Hwnd
+        $geo = Get-V2WindowGeometry -Real $real
+        if ($geo.Ok) {
+            $w = New-V2CanvasWindowObject -Real $real -Geo $geo
+            $g = Invoke-V2Grab $w
+            try { $hint = Get-V2ButtonHint -Bitmap $g.Bitmap } finally { $g.Bitmap.Dispose() }
+            if ([string]$hint.Mode -eq 'gameFullscreen') {
+                Set-V2CaptureMode -Hwnd $Hwnd -Mode 'canvas' -TargetW ([int]$geo.VirtualW) -TargetH ([int]$geo.VirtualH)
+                return 'canvas'
+            }
+        }
+    } catch {
+        Write-V2Log ("同步识别模式失败（按 raw 处理）: {0}" -f $_.Exception.Message) 'WARN'
+    }
+    Set-V2CaptureMode -Hwnd $Hwnd -Mode 'raw'
+    return 'raw'
 }
 
 function Exit-V2BrowserFullscreenIfNeeded {
@@ -840,7 +1530,7 @@ function Write-V2JsonAtomic {
     [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
     for ($i = 0; $i -lt 5; $i++) {
         try {
-            if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, $null) }
+            if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [System.Management.Automation.Language.NullString]::Value) }
             else { [IO.File]::Move($tmp, $Path) }
             return
         } catch { Start-Sleep -Milliseconds 30 }

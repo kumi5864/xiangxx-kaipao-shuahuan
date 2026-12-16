@@ -9,7 +9,8 @@
     "height": 1308,
     "gap": 16,
     "marginX": 40,
-    "marginY": 20
+    "marginY": 20,
+    "viewportClassRegex": "Chrome_RenderWidgetHostHWND|Intermediate D3D Window|RenderWidgetHost"
   },
   "dpi": {
     "requirePercent": 100

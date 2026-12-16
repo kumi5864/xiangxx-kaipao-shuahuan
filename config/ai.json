@@ -1,0 +1,19 @@
+{
+  "_comment": "AI 诊断配置。默认使用本机 AI 命令行（mode=local；在界面里填写/detect 本地 AI 工具）；也可切到 HTTP 接口（mode=api，OpenAI 兼容，API Key 用当前 Windows 用户 DPAPI 加密保存）。默认不自动联网。",
+  "mode": "local",
+  "localFile": "",
+  "localArgs": "",
+  "localTimeoutSec": 180,
+  "baseUrl": "https://api.deepseek.com",
+  "model": "deepseek-chat",
+  "apiKeyEncrypted": "",
+  "timeoutSec": 90,
+  "maxTokens": 1200,
+  "temperature": 0.2,
+  "sendScreenshots": false,
+  "autoDiagnoseOnFailure": false,
+  "keepScenes": 10,
+  "maxLogLines": 80,
+  "maxLogChars": 14000,
+  "maxPromptChars": 30000
+}

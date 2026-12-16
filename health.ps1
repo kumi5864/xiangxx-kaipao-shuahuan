@@ -33,7 +33,7 @@ try {
     if ($BitmapPath) {
         $full = if ([IO.Path]::IsPathRooted($BitmapPath)) { $BitmapPath } else { Join-Path (Get-Location) $BitmapPath }
         if (-not (Test-Path -LiteralPath $full)) { throw ("找不到 bitmap: {0}" -f $full) }
-        $bmp = [System.Drawing.Bitmap]::FromFile($full)
+        $bmp = Get-V2BitmapFromFile -Path $full
         try {
             $r = Invoke-V2HealthInspectFromBitmap -Bitmap $bmp -Hwnd 0 -Role $Role -Tag 'health_bitmap'
         } finally { $bmp.Dispose() }

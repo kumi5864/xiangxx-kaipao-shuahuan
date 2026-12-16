@@ -9,15 +9,18 @@
 #   依赖 core.ps1 + state.ps1。
 # ============================================================
 $script:V2TeamCfg = $null
+$script:V2TeamCfgSig = ''
 $script:V2TeamClickHwnd = 0
 $script:V2TeamClickRole = ''
 $script:V2TeamLastConfirmSource = ''
 
 function Get-V2TeamConfig {
-    if ($null -eq $script:V2TeamCfg) {
-        $p = Join-Path $script:V2ConfigDir 'team.json'
-        if (-not (Test-Path -LiteralPath $p)) { throw "找不到上局队友确认配置: $p" }
+    $p = Join-Path $script:V2ConfigDir 'team.json'
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到上局队友确认配置: $p" }
+    $sig = Get-V2FileSignature -Path $p
+    if ($null -eq $script:V2TeamCfg -or $script:V2TeamCfgSig -ne $sig) {
         $script:V2TeamCfg = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
+        $script:V2TeamCfgSig = $sig
     }
     return $script:V2TeamCfg
 }

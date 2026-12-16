@@ -2,12 +2,16 @@
 
 刷环辅助 v2 —— Windows 双账号自动互刷小工具（PowerShell + WinForms + 截图/OCR/点击）。双击 `启动.bat` 打开界面；使用前先读 [使用说明.md](使用说明.md)。
 
+当前发布版本：**v2.1**（2026-12-16 更新；基于 v2 重构版）。
+
 ## 下载
 - 到 Releases 下载发布包：**含 Python** 版解压即用；**不含 Python** 版双击 `安装OCR环境.bat` 安装 OCR 环境（或把文件夹交给 AI，用 AI安装与维护提示词.md 里的提示词）。
 - 本仓库是源码（不含 Python 运行时和 `out/` 运行产物）。
 
 当前包含：初始化（可单窗可双窗）、状态检测、房主建房、复制邀请码、从机进房、复制邀请码→从机进房一条龙、开战/等待结算/返回、上局队友确认、计数器 + 自动循环（开始/中断、按当前两窗状态接续、允许主从切换、循环上限显示+手动改+预估）、单次战斗最长时间（默认 20 分钟；超时→初始化两窗→自动循环从建房重开）、掉线/异地登录巡检（健康 OCR）、被对话框挡住时的解卡/解挡（初始化复位、底栏「战斗」×5）、主从切换测试、可折叠「测试」区、通用步骤上报与 UI 步骤灯、最小 WinForms UI。**用户口径：F5 就是调用初始化；代码里所有“F5 复位/刷新窗口”都已改成完整初始化流程（F5/最大化/网页全屏/固定窗口位置/像素等加载/连点战斗×5/像素确认主界面），只有初始化模块内部还保留原始 F5 按键。**
 流程/像素模板只基于 v2 自己维护的参考和截图；仍不做抢招募等。
+
+2026-12-16 新增：浏览器网页内容区/游戏画布归一化（初始化自动把浏览器窗口调到内容区恢复 0.6 比例，侧边栏、标签栏、底部栏等不再影响识别和点击坐标）；「模板维护」窗口（匹配诊断 + 框选重新截取 + 自动备份/恢复）；「AI 诊断」（优先调用本机 Codex / DeepSeek Harness / Claude 等 AI 命令行 + 可选 HTTP 接口 + 手动诊断包导出）；首次启动注意事项弹窗（分辨率/缩放/网页缩放/浏览器栏位/硬规则 + 示例图 + 永久关闭）；单实例 UI、启动清理残留后台进程、无锁读图与原子写图（解决多实例/缓存残留导致图片被锁住、识别或删除失败）。
 
 ## 打开 UI
 
@@ -84,6 +88,17 @@ UI 自己**不抓图、不 OCR**：它启动一个只读的后台 `state-monitor
 | `ui\UiBindDialog.ps1` | 窗口选择对话框 |
 | `ui\UiCounterDialog.ps1` | 计数器设置面板（6 个数值槽 + 实时容量预览；保存写计数器文件） |
 | `ui\App.ps1` | WinForms 外观（ClientSize 936x960，内部宽 904）、事件、定时器；主界面两行按钮 + 测试折叠区（默认收起）+ 循环上限输入/预估/进度 + 单次战斗最长时间输入 + 窗口卡片 + 流程步骤灯 + 日志 |
+| `lib\template-maint.ps1` | 模板自助维护：扫描所有配置里的模板引用 → 当前画面匹配诊断 → 保存新 PNG 并更新 cx/cy/fx/fy → 备份/恢复 |
+| `ui\UiTemplateDialog.ps1` | 模板维护窗口（截取房主/从机画面、列表诊断、框选新图标、恢复备份） |
+| `lib\ai.ps1` | AI 只读诊断：现场打包（截图/状态/OCR/模板诊断/日志）、本机 AI 命令行调用（codex/dsh/claude 等，占位符 + 超时 + 进程树终止）、OpenAI 兼容 `/chat/completions` 调用、API Key 的 DPAPI 加密保存、手动诊断包 |
+| `ui\UiAiDialog.ps1` | AI 诊断窗口（本地 AI 命令行/预设检测、HTTP 接口设置、测试连接、导出诊断包、调用 AI 诊断） |
+| `ai-diagnose.ps1` | AI 只读诊断命令行入口（`-NoApi` 只导出、`-TestConnection` 测试接口） |
+| `config\template-labels.json` | 模板维护窗口的中文名称与适用画面说明（仅显示用，不影响识别） |
+| `config\ai.json` | AI 来源配置（`mode=local` 本机命令默认；HTTP 接口的 API Key 以 DPAPI 加密保存） |
+| `ui\UiStartupNotice.ps1` | 首次启动注意事项弹窗；`config\ui-prefs.json` 的 `hideStartupNotice` 永久关闭偏好；UI 自测用 `V2_UI_TEST_DRIVER` / `V2_UI_SKIP_STARTUP_NOTICE` 跳过 |
+| `config\first-run-notice.txt` | 首次启动弹窗正文（可直接改文字） |
+| `config\ui-prefs.json` | 界面偏好（运行时生成；目前保存 `hideStartupNotice`） |
+| `docs\browser-example.png` | 首次启动弹窗右侧的正确浏览器示例图（用户提供） |
 | `config\state.json` + `config\templates\state\` | 状态页面/对话框模板配置 |
 | `config\room.json` | 建房锚点、寰球救援行图标→挑战偏移、OCR 发现区域 |
 | `config\copycode.json` + `config\templates\copycode\` | 复制图标锚点/模板（34x41）、邀请码 OCR 区域、重试参数 |
@@ -280,10 +295,59 @@ Report-V2Step -Role guest -StepId join_room -Status failed -Note '原因...'
 
 ![自动循环运行中截图](docs/ui-v2-autoloop-running-screenshot.png)
 
+## 浏览器网页内容区/游戏画布归一化（2026-12-16）
+
+用户反馈：部分浏览器有侧边栏、底部状态栏、标签栏等，会压缩网页内容区，原来按整个 740x1308 浏览器窗口截图/换算坐标会错位。现在的处理：
+
+- `Get-V2WindowReal` 保留真实窗口几何；`Measure-V2WindowViewport` 通过 `FindRenderViewport` 找浏览器真正的网页内容区（Chromium 渲染子窗口 class 匹配，默认 `Chrome_RenderWidgetHostHWND|Intermediate D3D Window|RenderWidgetHost`；可在 `config\settings.json` 的 `window.viewportClassRegex` 覆盖）。标签栏/地址栏/侧边栏/下载栏/底部栏等浏览器 UI 不含在内容区内。
+- 关键：游戏在网页全屏时铺满整个网页内容区（不是等比居中留黑边）。所以 `Get-V2FixedCanvasPlan` 按浏览器 UI 额外占用（外框 - 网页内容区）计算外框尺寸，`Set-V2WindowFixed` 迭代调整窗口，让网页内容区恢复 `canvas.aspect=0.6` 的目标宽高比（2K 下目标内容区 722x1203；侧边栏把内容区压成 495x1224 时，外框会从 740x1308 自动变为约 967x1288）。这样游戏画面保持等比、旧模板/坐标继续适用，用户通常不需要自己关侧边栏。窗口位置恢复最早的排法：房主贴左（默认 40,20），从机紧挨房主右侧（默认 796,20）；房主被浏览器 UI 撑宽时，从机会自动右移避免重叠（`out\geom\latest_host.json` 记录房主外框，`Get-V2HostRightEdge` 校验后使用）。窗口仍按屏幕可用空间缩放；浏览器占用太大导致缩放低于 0.35 时抛出明确原因（关闭/缩窄侧边栏、开发者工具、下载栏）。
+- 初始化顺序：`Invoke-V2InitializeWindow` 先调用 `Exit-V2GameWebFullscreenIfNeeded`：如果窗口当前已经在游戏网页全屏，会先点「退出全屏」再执行 F5 → 最大化 → 查找/点击网页「全屏」。`Find-V2FullscreenEntry` 在检测到已全屏时现在返回退出按钮的实际屏幕坐标（由 OCR 框换算），不再返回 0,0。这样不会在全屏状态直接按 F5 导致页面加载异常/卡住。
+- `Get-V2CanvasFitRect` / `New-V2GeometryFromViewport` 按 `config\init.json` 的 `canvas.aspect=0.6` 计算网页内容区里居中的游戏画布，并生成与旧配置一致的虚拟参考帧（740x1308、canvas 在 9,90 起）；窗口已被调到 0.6 比例时画布=内容区。
+- `out\geom\capture_<hwnd>.json` 记录每个窗口的识别模式（`canvas`/`raw`）、初始化时目标虚拟尺寸和浏览器进程号；`Set-V2CaptureMode` 写入，`Sync-V2CaptureMode` 供健康检查/重新校准自动判断，hwnd 被新浏览器进程复用时自动失效为 raw。初始化流程开始仍用 raw 找/点网页「全屏」，固定窗口后切到 canvas。
+- `Get-V2Window` 在 canvas 模式返回虚拟参考坐标；`Invoke-V2Grab` 只抓真实游戏画布并合成到虚拟参考帧（其余为黑边）；`Invoke-V2Click`、OCR、锚点、模板代码继续用原参考坐标，所以浏览器 UI 不再参与识别也不影响点击换算。`Test-V2WindowSizeOk` 在 canvas 模式按记录的目标虚拟尺寸判断窗口是否被改动。
+- 识别不到 Chromium 渲染子窗口时退回旧整窗坐标并写 WARN，不影响旧环境；仅支持 Edge/Chrome。只支持 100% 系统缩放。
+- 自测 `tests\selftest-robustness.ps1`（29 项）覆盖标准/压缩/宽屏内容区适配、用户现场（495x1224 内容区+245x85 浏览器 UI）的窗口自适应计划与房主/从机原始位置/避让、小屏缩放、浏览器 UI 过大时明确失败、虚拟坐标→点击映射、画布截图归一化合成、模式文件目标尺寸、无锁读取/原子保存/删除重试/残留进程匹配、初始化「先退出网页全屏再 F5」的源码顺序与退出按钮坐标；真实浏览器窗口（含侧边栏/底部栏）仍需实机验证。
+
+## 图片无锁与多实例清理（2026-12-16）
+
+- `Get-V2BitmapFromFile` / `Read-V2FileBytesShared` 把图片读入内存副本并立即关闭文件句柄；模板和状态模板不再用 `Bitmap::FromFile` 长期占住 PNG。模板缓存按（文件 mtime+size）签名自动刷新，模板维护保存新图后其他后台进程无需重启即可读到。
+- `Save-V2Bitmap` / `Write-V2BytesAtomic` 使用唯一临时文件 + 原子替换 + 多次重试；OCR 裁图（`Get-V2TopOcr`、`Get-V2OcrBoxesFromRegion`、`Get-V2RoomOcrRegion`）用唯一临时文件名，OCR 完成后立即删除，多个进程并发不会争用同一张临时图。
+- UI 单实例：`ui.ps1` 用基于本目录路径的互斥量（`Enter-V2UiSingleInstance`），重复打开会提示已有一个界面在运行并退出。启动时 `Stop-V2LeftoverProcesses` 清理本目录残留的 state-monitor/worker/ocr_daemon.py 进程（按命令行里的目录路径精确匹配，不清理当前进程和不相关目录）；UI 关闭或重启状态监视器改用 `Stop-UiProcessTree` 整树终止，避免留下 python OCR 子进程。
+- 启动清理仍清空 `out\ui`、`out\logs`、`out\ocr`、`last_*`；不清理 `out\geom`（识别模式）和 `config\template-backups`（模板备份）。旧版遗留的孤儿进程会在新版 UI 启动时被清掉，释放对图片的占用。
+
+## 模板自助维护（2026-12-16）
+
+- 主界面提示行右侧「模板维护」打开模板窗口；只读截取当前窗口画面，不点击游戏。
+- `Get-V2TemplateCatalog` 扫描 `init/state/room/copycode/joinroom/battle/team` 配置里的全部模板引用（合并同一 PNG 的多处引用），中文名称/适用画面来自 `config\template-labels.json`。`Get-V2TemplateDiagnostic` 在当前截图按每处引用的位置/阈值跑 `V2Pix::FindBest` 并给出得分。
+- 用户在列表选中模板 →「重新截取所选模板」→ 在右侧图中框选新图标 → 确认保存。`Save-V2TemplateReplacement` 写入新 PNG（无锁原子写），并更新所有引用它的 `cx/cy`；有 `fx/fy` 比例锚点的引用（如 `copycode.json` 的复制图标）按参考画布同步重算。保存前会备份旧 PNG、旧配置文件和旧中心/fx/fy 到 `config\template-backups\<时间>\manifest.json`；「恢复该模板上次备份」按 manifest 恢复 PNG 与该模板的坐标，不整体覆盖其他模板的修改。
+- 框选截图按当前窗口/画布缩放换算回参考尺寸保存（标准 740x1308 缩放下 1:1）；保存后的 PNG 会被后台流程按新签名自动加载。
+- 手动保存的模板中心/锚点直接写入 `config`，每次优先使用；运行时所有配置读取函数（`Get-V2Settings`/`Get-V2InitConfig`/`Get-V2StateConfig`/`Get-V2RoomConfig`/`Get-V2JoinConfig`/`Get-V2TeamConfig`/`Get-V2CopyCodeConfig`/`Get-V2BattleConfig`）按文件修改时间+大小自动重读，所以模板维护保存或手改 `config\*.json` 后，已有的状态监视器/自动循环进程也会用新值，不需要重启界面。只有配置里缺对应锚点时才会用 `out\anchors_cache.json` 的自动 OCR 缓存或重新 OCR 发现（自动缓存不会覆盖配置里已有的手动值）。
+- 自测 `tests\selftest-templates.ps1`（18 项）：目录扫描、合成截图匹配诊断、单引用/多引用保存、fx/fy 更新、PNG/配置恢复、同一进程内手改 init.json/state.json 后自动重读（使用临时 config 副本，不碰真实配置）。UI 窗口的拖框交互和真实游戏截图仍需实机验证。
+
+## AI 只读诊断（2026-12-16）
+
+- `config\ai.json` 默认 `mode=local`（优先本机 AI 命令行，不联网）：`localFile` 可执行文件、`localArgs` 参数模板、`localTimeoutSec`（默认 180 秒）。参数占位符：`{prompt}`=短提示（让 AI 读取当前目录 prompt.md）、`{promptFile}`=prompt.md 绝对路径、`{sceneDir}`=现场目录。也支持环境变量 `V2_AI_PROMPT_FILE` / `V2_AI_SCENE_DIR`。命令工作目录 = 诊断现场目录。`.cmd/.bat` 用 cmd.exe 包装，`.ps1` 用 powershell.exe 执行；`dsh.cmd` 会自动补 `DSH_DESKTOP_NODE_EXECUTABLE`。
+- 界面「检测本机工具」检测：本机安装的 DeepSeek Harness（`%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd`，参数预设 `--profile headless "{prompt}"`）、PATH 里的 `dsh`、`codex`（预设 `exec --skip-git-repo-check --sandbox read-only "{prompt}"`）、`claude`（预设 `-p "{prompt}"`）；都可手动修改。本地命令只读诊断；超时用 taskkill /T /F 终止整棵进程树；输出移除 ANSI 颜色并截断到 2 万字。
+- 可选 `mode=api`：`baseUrl`（默认 DeepSeek）、`model`、API Key（`apiKeyEncrypted`，Windows 当前用户 DPAPI 加密；保存时由 `Save-V2AiConfig` 写入，配置文件不存明文）、`timeoutSec`、`maxTokens`、`sendScreenshots`（默认关闭；视觉模型才开）、`autoDiagnoseOnFailure`（默认关闭）、`keepScenes` 等。支持任意 OpenAI 兼容 `/chat/completions`；本地 Ollama 无需 Key。
+- `New-V2AiScene` 打包只读现场到 `out\ai\scene_<时间>\`：`host.png`/`guest.png`（如窗口可抓）、`scene.json`（两窗页面状态/OCR 文本/模板诊断结果/健康检查/步骤/计数器/进度/最近日志）和 `prompt.md`（可直接发给任意 AI 的提示词 + 硬规则说明）。旧现场按 `keepScenes` 清理。
+- `Invoke-V2AiLocal` 用 .NET Process 启动本机 AI 命令（工作目录=现场；异步读 stdout/stderr；超时杀进程树）；`Invoke-V2AiChat` 用 `Invoke-RestMethod` 发送 Chat Completions 请求（带 Bearer Key、超时、429/5xx 重试一次）；`Invoke-V2AiDiagnose` 按 `mode` 生成排查建议并写 `out\ai\last_diagnosis.json` + 日志；`-NoApi` 只导出诊断包；`Test-V2AiConnection` 按来源做小请求/短命令测试。
+- 主界面「AI 诊断」窗口可选择本地 AI 命令行（推荐）或 HTTP 接口；本地面板有预设下拉和「检测本机工具」，默认若已安装 DeepSeek Harness 会自动预填 `dsh.cmd --profile headless "{prompt}"`；保存后测试连接/导出诊断包/导出并调用 AI 诊断。HTTP 面板可填接口/模型/Key（Key 密码框，只写加密值；可清除）。没有 Key 且本地命令未配置时不会发起任何调用。
+- 自动循环最终失败时，如果 `autoDiagnoseOnFailure=true`：已配置本地命令或 HTTP 接口则调用 AI 并把建议追加到自动循环日志；未配置则只导出诊断包（不联网）。AI 只给建议，不点击游戏、不改配置、不改变原有解卡/停止逻辑，也不绕过硬规则。
+- 命令行 `ai-diagnose.ps1 -HostHwnd ... -GuestHwnd ...`（`-NoApi` 只导出、`-TestConnection` 测试连接）。
+- 自测 `tests\selftest-ai.ps1`（27 项）：DPAPI 加密读回/文件无明文、接口地址拼接、只导出、未配置不联网、本地 mock OpenAI 接口（请求路径/Authorization/model/响应解析/完整诊断流程/测试连接）、本地命令模式（假 .ps1 工具验证短提示/prompt.md 路径/工作目录=现场/输出解析/配置不可用时的错误），全部离线。真实 Codex/DSH/Claude 命令和带窗口截图的视觉请求未在真机验证。
+
+## 首次启动注意事项弹窗（2026-12-16）
+
+- `ui.ps1` 在打开主界面前调用 `Show-UiStartupNotice`（`ui\UiStartupNotice.ps1`）；每次启动都会弹出，除非 `config\ui-prefs.json` 的 `hideStartupNotice=true`。窗口正文来自 `config\first-run-notice.txt`（UTF-8 纯文本，可直接改）；右侧显示用户提供的正确浏览器示例图 `docs\browser-example.png`，下方有「我已了解，开始使用」按钮和「以后启动不再弹出」复选框；勾选后任何方式关闭窗口都会原子写入 `config\ui-prefs.json`（删除该文件或改 false 可恢复弹出）。
+- 弹窗顶部实时检测并着色显示：当前屏幕分辨率（要求 2560×1440）和 Windows 缩放（要求 100%，`Test-V2DpiGate`）；网页缩放无法自动检测，正文里写明 Ctrl+0 / 浏览器菜单 → 缩放 → 100% 的操作方法。
+- 正文包含：分辨率 2560×1440、Windows 100%、网页缩放 100%、浏览器不能有底部/顶部额外工具栏/侧边栏/书签栏/下载栏/开发者工具/扩展弹窗（只保留正常标签栏和地址栏）、只支持 Edge/Chrome、游戏网页全屏、不要勾选「支付宝 PC 端适配」、首次新账号要手动做的 6 件事、运行中不要手动操作、掉线初始化两窗、异地登录立刻停、只模拟点击风险自负、启动清理与不要删 config、模板维护/AI 诊断入口。
+- 自测 `tests\selftest-startup-notice.ps1`（9 项）：正文关键词完整、示例图可无锁读取且尺寸 732x1288、偏好保存/读取/改 false/删除恢复、`ui.ps1` 调用顺序、UI 自测环境变量跳过不阻塞；离屏冒烟确认弹窗可打开、勾选关闭后正确写入偏好。
+
 ## 已跑过的自测
 
 全部在 Windows PowerShell 5.1 + 100% DPI 下运行：
 
+- 2026-12-16 鲁棒性改造回归：`tests\selftest-*.ps1` 共 22 个脚本全部退出 0（新增 `selftest-robustness` 29 项、`selftest-templates` 18 项、`selftest-ai` 27 项、`selftest-startup-notice` 9 项；其余既有测试通过，部分旧测试因当前包缺少 `testbed\` 参考截图而跳过若干项，计数与下面历史记录不同），另 `tests\ui-selftest\run.ps1` 52 项通过；`selftest-state/health/battle/team/joinroom/copycode -WithOcr` 复跑通过（同样受缺少 testbed 参考图影响，项目数少于历史全量）。
 - 2026-12-15 最新全量回归（加单次战斗最长时间/超时重建、启动清理、新摘要、UI 936x960 窄窗口、battleAt 修复后）：18 个 `tests\selftest-*.ps1` 全部退出 0（autoloop 50、battle 31、copycode 20（默认参数；另有 `-WithOcr -WithClipboard` 历史 25 项）、copyjoin 10、init-state 3、joinroom 82、pixel 34、room 5、state 51、steps 17、ui-model 16、ui-worker 22、team 29、teambattle 10、counter 22、health 14、unblock 26、ui-settings 10）；另 `tests\ui-selftest\run.ps1` 52 项通过。
 - 重点复跑同样通过：`selftest-autoloop` 50、`selftest-battle` 31（WithOcr）、`selftest-ui-worker` 22、`selftest-counter` 22、`selftest-unblock` 26、`selftest-ui-settings` 10、`ui-selftest` 52；`swap-test.ps1` 只读预览 `would_swap`，`unblock.ps1` 当前窗口只读预览 `not_blocked`（见下）。
 - 用户侧实机运行证据（**旧 UI / 旧「自动继续」**，不是本轮新「开始/中断/允许主从切换/上限/测试按钮」代码）：`out\ui\worker_autoloop_20261215_134720_798.log` 记录真实跑完 2 局（13:47–14:04）：真实点开始→6 分钟等待→每约 210 秒健康巡检→OCR 命中结算→两窗点返回→上局确认→下一轮；第 3 轮因两号票都为 0 以 `stop_no_tickets` 停止。`out\ui\counter.json` 随后为 `gamesStarted=2`、房主票/从机票 0、`lastDecision=stop_no_tickets`。该证据支持旧战斗/上局确认/旧自动继续链路已实机工作，但不覆盖本轮新增控件和启动逻辑。**该日志位于 `out\ui`，按本轮启动清理规则，下一次打开 UI 会被删除，仅作历史记录引用。**
@@ -339,9 +403,11 @@ Report-V2Step -Role guest -StepId join_room -Status failed -Note '原因...'
 - 新按钮「复制邀请码→从机进房」的真实两步链（真实 `copy-code -Confirm` → 真实 `join-room -Confirm`）还没有整链在实机游戏窗口上跑过；已验证的是按钮存在/可点击/运行中禁用/结束恢复（临时 UI 副本 + dummy worker）、参数拼装（selftest-ui-worker）和编排顺序/失败停止（selftest-copyjoin，dummy 子入口）。
 - 非 740x1308 屏幕的等比缩小分支只测了布局计算（1920x1040 → 565x1000），模板/点击未实测。
 - 网络断开/异地登录现在有用户提供的真实裁剪弹窗截图（424x415、400x346），巡检 OCR 已分别判为 kicked/network；仍没有 740x1308 整窗真实截图。加载页/战斗加载页仍没有真实截图，只验证了 OCR 文本分类和合成用例。
+- 2026-12-16 新增功能的真机验证：浏览器带侧边栏/底部状态栏/标签栏时的**自动调窗恢复 0.6 内容区比例**与画布归一化（用户现场 495x1224 内容区已用几何单测覆盖，真实 Edge 侧边栏窗口尚未重新实机确认）、模板维护窗口的框选操作、首次启动注意事项弹窗的真实显示/永久关闭（已做离屏冒烟）、真实 Codex/DeepSeek Harness/Claude 本地命令调用、真实 DeepSeek/OpenAI HTTP 接口与视觉截图请求、单实例提示与旧版本残留进程清理尚未在真实用户环境完整实测；已用离线自测覆盖几何/点击映射/调窗计划、无锁读写、模板保存/恢复、DPAPI 加密、未配置不联网、本地 mock OpenAI 接口和本地假命令调用。
 
 ## 已知注意事项
 
+- 2026-12-16 起：同一目录只允许一个 UI；图片改为无锁读取，模板替换后自动生效；`out\geom\capture_*.json` 记录每个窗口的识别模式（canvas/raw），删除 `out` 后需要重新初始化才会重新写入；侧边栏/底部栏适配依赖 Edge/Chrome 的渲染子窗口结构，识别不到会退回整窗并在日志写 WARN。
 - 仍只支持 Windows 显示缩放 100%；初始化/建房入口会拒绝非 100%。
 - 用户协议、聊天面板、见面豪礼、巡逻车等挡路弹窗的状态能被检测并显示；`unblock.ps1` 可在自动循环子流程失败时按「先巡检、底栏可见→战斗×5、不可见→按初始化流程复位该窗」处理，上局队友邀请不归它处理；仍需重启 UI 才能拿到本轮新布局/上限输入/初始化修复，解卡 Confirm 尚未实机验证。单独运行 `create-room` 遇到对话框仍会报错，不会自己解卡。
 - 「检测是否开始」是长任务（至少等待 6 分钟）；「开始」自动循环没有固定 6 分钟最短时长，但通常也是长任务。自动循环运行中只有「中断」可用，其它动作按钮/计数器/测试折叠/勾选禁用；「中断」可用时在 UI 日志和后台日志写明并终止整棵进程树。关闭 UI 会中止后台 worker（UI 会先弹确认），FormClosed 会整树终止 worker。
@@ -351,7 +417,10 @@ Report-V2Step -Role guest -StepId join_room -Status failed -Note '原因...'
 - 自动循环的「上限」默认按当前允许主从切换设置和计数器算（勾选=房主可打+从机可打，各自票/各自体力；未勾选=房主可打），可在 UI「循环上限」手动改（允许超过预估，预估仍显示）；当前进度只计本次开始后成功进入战斗的局数；如果从正在战斗/结算接续，该局已由计时器计过，不重复计数，初始当前从 0 开始、上限是之后还能新开的局数。实际每局两个号都消耗体力，预计上限可能因资源提前停止。
 - 结算等待的 **单次战斗最长时间超时→自动循环初始化两窗→从建房重开** 链路由单测覆盖（`battle` 返回 `settle_timeout` 的判定、auto-loop 的状态识别与初始化调用），但尚未真实等满 20 分钟在游戏窗口上走一遍。直接点 UI「检测是否开始」时的超时会记录失败，不会自动重建（只有自动循环负责下一轮重建）。
 - 修正：`init.ps1 -Confirm -CheckOnly` 之前会错误落入全量初始化分支；现在走健康检查/按规则修复（`Invoke-V2InitRoleFlow -OnlyHealth`）并按步骤上报。
-- OCR Python：本包为「不含 Python 版」，不带 Python 运行时。先运行 `安装OCR环境.bat`（`install-ocr.ps1`）装 64 位 Python 3.11/3.12 和 `rapidocr_onnxruntime==1.4.4`、`onnxruntime==1.32.0`；脚本会把 `ocrPython` 改成该 python.exe 的绝对路径、`ocrDaemon=tools\ocr_daemon.py`、`ocrPythonFallbacks=[]`。详见 使用说明.md 第三节和 AI安装与维护提示词.md。
+- OCR Python：发布包有「含 Python 版」和「不含 Python 版」，两份脚本/界面/配置逻辑相同，区别只在 Python 运行时：
+  - 含 Python 版：目录里有 `python\python.exe`、`python\ocr_daemon.py`，OCR 依赖已随包，`config\settings.json` 的 `ocrPython`/`ocrDaemon` 指向包内文件，不需要运行安装脚本。
+  - 不含 Python 版：没有 `python\` 目录和安装脚本以外的运行时；第一次用先双击 `安装OCR环境.bat`（或 `install-ocr.ps1`），它会把 `ocrPython` 指向本机 64 位 Python 3.11/3.12、`ocrDaemon` 指向 `tools\ocr_daemon.py`、`ocrPythonFallbacks` 清空。
+  以实际目录里有没有 `python\` 和安装脚本为准；详见 使用说明.md 第三节和 AI安装与维护提示词.md。
 - 后台任务和状态监视器都用独立隐藏 PowerShell 进程；UI 退出会停止它们（异常强杀 UI 时监视器可能残留，可在任务管理器结束）。
 
 ## 开源协议

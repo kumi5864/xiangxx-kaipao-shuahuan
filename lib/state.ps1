@@ -7,26 +7,35 @@
 #                  settle / loading / dialog / unknown
 # ============================================================
 $script:V2StateCfg = $null
+$script:V2StateCfgSig = ''
 $script:V2StateTplCache = @{}
 
 function Get-V2StateConfig {
-    if ($null -eq $script:V2StateCfg) {
-        $p = Join-Path $script:V2ConfigDir 'state.json'
-        if (-not (Test-Path -LiteralPath $p)) { throw "找不到状态配置: $p" }
+    $p = Join-Path $script:V2ConfigDir 'state.json'
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到状态配置: $p" }
+    $sig = Get-V2FileSignature -Path $p
+    if ($null -eq $script:V2StateCfg -or $script:V2StateCfgSig -ne $sig) {
         $script:V2StateCfg = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
+        $script:V2StateCfgSig = $sig
     }
     return $script:V2StateCfg
 }
 
 function Get-V2StateTemplateBitmap {
     param([string]$RelFile, [double]$Scale = 1.0)
-    $key = ('{0}|{1:F3}' -f $RelFile, $Scale)
-    if ($script:V2StateTplCache.ContainsKey($key)) { return $script:V2StateTplCache[$key] }
     $cfg = Get-V2StateConfig
     $base = Join-Path $script:V2ConfigDir ([string]$cfg.templateDir)
     $file = Join-Path $base $RelFile
     if (-not (Test-Path -LiteralPath $file)) { throw "找不到状态模板: $file" }
-    $bmp = [System.Drawing.Bitmap]::FromFile($file)
+    $key = ('{0}|{1:F3}' -f $RelFile, $Scale)
+    $sig = Get-V2FileSignature -Path $file
+    if ($script:V2StateTplCache.ContainsKey($key)) {
+        $cached = $script:V2StateTplCache[$key]
+        if ($null -ne $cached -and $cached.Sig -eq $sig -and $null -ne $cached.Bitmap) { return $cached.Bitmap }
+        try { if ($null -ne $cached -and $null -ne $cached.Bitmap) { $cached.Bitmap.Dispose() } } catch { }
+        $script:V2StateTplCache.Remove($key)
+    }
+    $bmp = Get-V2BitmapFromFile -Path $file
     if ([Math]::Abs($Scale - 1.0) -gt 0.006) {
         Initialize-V2RankCore
         try {
@@ -35,7 +44,7 @@ function Get-V2StateTemplateBitmap {
             $bmp = $scaled
         } catch { }
     }
-    $script:V2StateTplCache[$key] = $bmp
+    $script:V2StateTplCache[$key] = [pscustomobject]@{ Sig = $sig; Bitmap = $bmp }
     return $bmp
 }
 
@@ -117,9 +126,14 @@ function Get-V2OcrBoxesFromRegion {
     if ($ry + $rh -gt $Bitmap.Height) { $rh = $Bitmap.Height - $ry }
     if ($rw -lt 10 -or $rh -lt 10) { return @() }
     $crop = $Bitmap.Clone((New-Object System.Drawing.Rectangle($rx, $ry, $rw, $rh)), $Bitmap.PixelFormat)
-    $png = Join-Path $script:V2OcrDir ('state_{0}_{1}.png' -f $Hwnd, $Tag)
-    try { $crop.Save($png, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
-    return @(Invoke-V2Ocr -PngPath $png)
+    if (-not (Test-Path -LiteralPath $script:V2OcrDir)) { New-Item -ItemType Directory -Force -Path $script:V2OcrDir | Out-Null }
+    $png = Join-Path $script:V2OcrDir ('state_{0}_{1}_{2}_{3}.png' -f $Hwnd, $Tag, $PID, [guid]::NewGuid().ToString('N'))
+    try {
+        try { $crop.Save($png, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
+        return @(Invoke-V2Ocr -PngPath $png)
+    } finally {
+        try { Remove-Item -LiteralPath $png -Force -ErrorAction SilentlyContinue } catch { }
+    }
 }
 
 function Get-V2OcrTextClassification {

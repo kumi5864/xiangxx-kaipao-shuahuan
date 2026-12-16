@@ -129,3 +129,28 @@ tests\selftest-*.ps1（如 selftest-health -WithOcr、selftest-state 等）。
    含 Python 版的 daemon 在 `python\ocr_daemon.py`，Python 本体在
    `python\python.exe`。安装脚本只处理不含 Python 版；含 Python 版坏了
    时先备份，再按 README 的 OCR 章节检查包内 python 是否完整。
+
+---
+
+## 四、2026-12-16 新增维护入口（给 AI 的补充）
+
+1. **模板自助维护**：主界面提示行右侧「模板维护」只读截取当前窗口画面，列出全部模板的匹配诊断；选中模板后可框选新图标重新截取。
+   - 核心函数在 `lib\template-maint.ps1`；模板中文名称在 `config\template-labels.json`；备份在 `config\template-backups\<时间>\`（含 `manifest.json`，可恢复 PNG 和该模板的 cx/cy/fx/fy）。
+   - 游戏更新后不要把整个 config 覆盖回旧版本；优先用模板维护窗口只改对应 PNG/中心坐标。改前先备份，改后跑 `tests\selftest-templates.ps1`。
+2. **浏览器界面压缩适配**：程序会找 Edge/Chrome 的网页内容区，并在初始化/重新校准时自动把浏览器窗口调大，让网页内容区恢复游戏画布 0.6 宽高比，再按真实画布归一化坐标和点击；标签栏/侧边栏/底部状态栏不参与识别。用户一般不需要自己关侧边栏。
+   - 模式记录在 `out\geom\capture_<hwnd>.json`（canvas/raw + 目标虚拟尺寸 + 浏览器 pid）；不要手改，初始化/重新校准会自动判断。
+   - 初始化顺序：窗口已在网页全屏时先点「退出全屏」再 F5 → 最大化 → 重新点网页「全屏」；窗口位置保持房主左（默认 40,20）、从机紧挨房主右侧（默认 796,20），侧边栏撑宽时从机会自动右移避免重叠（`out\geom\latest_host.json`）。
+   - 日志出现「未识别到浏览器网页内容区」或「无法把浏览器窗口调整到可识别的画布尺寸」时：确认是 Edge/Chrome；必要时调整 `config\settings.json` 的 `window.viewportClassRegex`；让用户关闭/缩窄占空间太大的侧边栏、开发者工具或下载栏后重新初始化；不要改系统缩放/分辨率。
+   - 复跑 `tests\selftest-robustness.ps1`。
+3. **AI 诊断**：`config\ai.json` 默认 `mode=local`（本机 AI 命令行，不联网）；界面「AI 诊断」或命令行 `ai-diagnose.ps1` 可打包现场。
+   - 推荐本地命令：界面「检测本机工具」可检测 DeepSeek Harness 的 `dsh.cmd`、Codex CLI、Claude Code 并填预设；参数用 `{prompt}` / `{promptFile}` / `{sceneDir}` 占位符，工作目录是诊断现场目录。也可切到 HTTP 接口。
+   - 没有本地命令且没有配置 HTTP Key 时只导出诊断包（out\ai\scene_<时间>\prompt.md + 截图），不会调用任何 AI。
+   - HTTP 的 API Key 用 Windows 当前用户 DPAPI 加密保存；不要输出、记录或让用户把明文 Key 发到聊天里。
+   - AI 只读给建议，不点击游戏、不改配置、不替代原有解卡/停止逻辑，也不能绕过硬规则。
+   - 复跑 `tests\selftest-ai.ps1`（本地 mock 接口，不联网）。
+4. **图片锁定/多实例**：模板/截图已改为无锁读取、原子保存；UI 单实例（重复打开会提示），启动时自动清理本目录残留的状态监视器/worker/OCR 进程。
+   - 排查文件删不掉/图片被占用时，先确认是否还有旧的 `powershell.exe`（带本目录脚本）或 `ocr_daemon.py` 进程；不要杀不相关进程。正常关闭界面会整树终止子进程；下次启动 UI 也会自动清理本目录残留。
+   - 启动清理不碰 `config\template-backups` 和 `out\geom`；不要删 `config`。
+5. **首次启动注意事项弹窗**：`ui\UiStartupNotice.ps1` 每次打开主界面前弹出（除非 `config\ui-prefs.json` 的 `hideStartupNotice=true`），正文在 `config\first-run-notice.txt`，右侧示例图 `docs\browser-example.png`。
+   - 弹窗要求：2560×1440 分辨率、Windows 缩放 100%、网页缩放 100%（Ctrl+0）、浏览器不要有侧边栏/书签栏/下载栏/底部栏/开发者工具等；正文也含硬规则。
+   - 勾选「以后启动不再弹出」并关闭后写 `config\ui-prefs.json`；要恢复弹出就删除该文件或改 `hideStartupNotice=false`。不要随意删除用户的偏好文件。

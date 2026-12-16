@@ -35,6 +35,8 @@ $limitOverrideText = [string]$Limit
 . (Join-Path $PSScriptRoot 'lib\health.ps1')
 . (Join-Path $PSScriptRoot 'lib\unblock.ps1')
 . (Join-Path $PSScriptRoot 'ui\UiModel.ps1')
+. (Join-Path $PSScriptRoot 'lib\template-maint.ps1')
+. (Join-Path $PSScriptRoot 'lib\ai.ps1')
 
 $logFile = Start-V2Log -Tag 'autoloop' -Path $LogPath
 Write-V2Log ("刷环辅助 v2 · 自动循环启动；PowerShell {0}" -f $PSVersionTable.PSVersion.ToString())
@@ -292,6 +294,27 @@ try {
     $finalReason = [string]$_.Exception.Message
     Write-V2Log ("自动循环失败：{0}" -f $finalReason) 'ERROR'
     if ($_.ScriptStackTrace) { Write-V2Log ("调用栈: {0}" -f $_.ScriptStackTrace) 'ERROR' }
+    try {
+        $aiCfg = Get-V2AiConfig
+        if ([bool]$aiCfg.AutoDiagnoseOnFailure) {
+            if ([bool]$aiCfg.Configured) {
+                Write-V2Log '自动循环失败：正在调用 AI 诊断（只读建议，不会点击游戏，也不会改变循环结果）…' 'STEP'
+                $aiRes = Invoke-V2AiDiagnose -HostHwnd $hostId -GuestHwnd $guestId
+                if ($aiRes.ok -and $aiRes.answer) {
+                    Write-V2Log ("AI 诊断建议（仅供参考；诊断包：{0}）：`r`n{1}" -f $aiRes.sceneDir, (Limit-V2AiText -Text ([string]$aiRes.answer) -MaxChars 4000)) 'INFO'
+                } else {
+                    Write-V2Log ("AI 诊断未给出结果：{0}；诊断包：{1}" -f $aiRes.error, $aiRes.sceneDir) 'WARN'
+                }
+            } else {
+                Write-V2Log '自动循环失败：已开启“失败时自动诊断”，但尚未配置 AI 接口；只导出诊断包（不联网）。' 'WARN'
+                $aiRes = Invoke-V2AiDiagnose -HostHwnd $hostId -GuestHwnd $guestId -NoApi
+                if ($aiRes.ok) { Write-V2Log ("诊断包已导出：{0}" -f $aiRes.sceneDir) 'INFO' }
+                else { Write-V2Log ("导出诊断包失败：{0}" -f $aiRes.error) 'WARN' }
+            }
+        }
+    } catch {
+        try { Write-V2Log ("AI 自动诊断失败（不影响原始错误）：{0}" -f $_.Exception.Message) 'WARN' } catch { }
+    }
 } finally {
     try { Clear-V2OcrPause -OwnerPid $PID; Write-V2Log '已清除 OCR 让位标记，UI 常驻 OCR 恢复。' 'INFO' } catch { }
     if ($progressStarted) {

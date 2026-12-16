@@ -8,14 +8,17 @@
 #   依赖 core.ps1 + state.ps1。
 # ============================================================
 $script:V2JoinCfg = $null
+$script:V2JoinCfgSig = ''
 $script:V2JoinHwnd = 0
 $script:V2JoinMode = ''
 
 function Get-V2JoinConfig {
-    if ($null -eq $script:V2JoinCfg) {
-        $p = Join-Path $script:V2ConfigDir 'joinroom.json'
-        if (-not (Test-Path -LiteralPath $p)) { throw "找不到进房配置: $p" }
+    $p = Join-Path $script:V2ConfigDir 'joinroom.json'
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到进房配置: $p" }
+    $sig = Get-V2FileSignature -Path $p
+    if ($null -eq $script:V2JoinCfg -or $script:V2JoinCfgSig -ne $sig) {
         $script:V2JoinCfg = Get-Content -Raw -Encoding UTF8 -LiteralPath $p | ConvertFrom-Json
+        $script:V2JoinCfgSig = $sig
     }
     return $script:V2JoinCfg
 }
