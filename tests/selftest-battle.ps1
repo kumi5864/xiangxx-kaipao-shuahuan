@@ -14,6 +14,17 @@ New-Item -ItemType Directory -Force -Path (Join-Path $tmpOut 'ui'), (Join-Path $
 $script:V2OutDir = $tmpOut
 $script:V2OcrDir = Join-Path $tmpOut 'ocr'
 $script:V2LogDir = Join-Path $tmpOut 'logs'
+# 用默认 2K 档案的模板/配置做参考图测试，避免当前已是 1080p 手动档案时断言失真。
+$tmpCfg = Join-Path $tmpBattle 'config'
+Copy-Item -LiteralPath (Join-Path $v2 'config') -Destination $tmpCfg -Recurse -Force
+$defProf = Join-Path $tmpCfg 'anchor-profiles\default-2k'
+if (Test-Path -LiteralPath $defProf) {
+    foreach ($n in @('init.json','state.json','room.json','copycode.json','joinroom.json','battle.json','team.json')) {
+        Copy-Item -LiteralPath (Join-Path $defProf $n) -Destination (Join-Path $tmpCfg $n) -Force
+    }
+    Copy-Item -Path (Join-Path $defProf 'templates\*') -Destination (Join-Path $tmpCfg 'templates') -Recurse -Force
+}
+$script:V2ConfigDir = $tmpCfg
 $root = Split-Path -Parent $v2
 $script:pass = 0; $script:fail = 0
 function Assert-Battle {

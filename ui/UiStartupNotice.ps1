@@ -52,23 +52,33 @@ function Show-UiStartupNotice {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
 
+    $supported = @(Get-V2SupportedScreenResolutions)
+    $supportedText = Format-V2ResolutionList -Resolutions $supported
+    $plugins = @(Get-V2ResolutionPlugins)
+    $pluginText = ''
+    if ($plugins.Count -gt 0) {
+        $pluginText = '；已启用插件：' + (($plugins | ForEach-Object { if ([string]$_.Name) { [string]$_.Name } else { [string]$_.Folder } }) -join '、')
+    }
     $noticePath = Join-Path $script:V2ConfigDir 'first-run-notice.txt'
     $noticeText = ''
     if (Test-Path -LiteralPath $noticePath) {
         try { $noticeText = [IO.File]::ReadAllText($noticePath, [Text.Encoding]::UTF8) } catch { $noticeText = '' }
     }
     if (-not $noticeText) {
-        $noticeText = "刷环辅助 v2 首次使用前请确认：`r`n电脑分辨率必须为 2560×1440；Windows 显示缩放必须是 100%；浏览器网页缩放按 Ctrl+0 重置为 100%；浏览器只保留正常标签栏/地址栏，不要有侧边栏、书签栏、下载栏、底部栏、开发者工具等；游戏内不要勾选「支付宝 PC 端适配」。`r`n运行中不要手动操作游戏；掉线要初始化两个窗口；异地登录必须立刻停止。"
+        $noticeText = "刷环辅助 v2.2（beta）首次使用前请确认：`r`n电脑分辨率必须为 {SUPPORTED_RESOLUTIONS}；Windows 显示缩放必须是 100%；浏览器网页缩放按 Ctrl+0 重置为 100%；浏览器只保留正常标签栏/地址栏，不要有侧边栏、书签栏、下载栏、底部栏、开发者工具等；游戏内不要勾选「支付宝 PC 端适配」。`r`n运行中不要手动操作游戏；掉线要初始化两个窗口；异地登录必须立刻停止。"
     }
+    $noticeText = $noticeText.Replace('{SUPPORTED_RESOLUTIONS}', $supportedText)
+    if ($pluginText) { $noticeText = $noticeText.TrimEnd() + "`r`n`r`n" + $pluginText.TrimStart('；') }
 
     $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $dpi = Test-V2DpiGate
-    $resOk = ([int]$screen.Width -eq 2560 -and [int]$screen.Height -eq 1440)
+    $resKey = ("{0}x{1}" -f [int]$screen.Width, [int]$screen.Height).ToLowerInvariant()
+    $resOk = ($supported -contains $resKey)
     $dpiOk = [bool]$dpi.Ok
-    $envLine = ("当前检测：屏幕 {0}×{1}（{2}，要求 2560×1440） ｜ Windows 缩放 {3}%（{4}，要求 100%；网页缩放还要在游戏页面按 Ctrl+0 确认 100%）" -f $screen.Width, $screen.Height, $(if ($resOk) { '符合' } else { '不符合' }), $dpi.Percent, $(if ($dpiOk) { '符合' } else { '不符合' }))
+    $envLine = ("当前检测：屏幕 {0}×{1}（{2}，要求 {3}） ｜ Windows 缩放 {4}%（{5}，要求 100%；网页缩放还要在游戏页面按 Ctrl+0 确认 100%）" -f $screen.Width, $screen.Height, $(if ($resOk) { '符合' } else { '不符合' }), $supportedText, $dpi.Percent, $(if ($dpiOk) { '符合' } else { '不符合' }))
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = '刷环辅助 v2 · 首次启动注意事项'
+    $form.Text = '刷环辅助 v2.2（beta） · 首次启动注意事项'
     $form.ClientSize = New-Object System.Drawing.Size(1120, 900)
     $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
     $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog

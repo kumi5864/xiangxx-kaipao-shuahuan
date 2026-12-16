@@ -2,7 +2,7 @@
 
 刷环辅助 v2 —— Windows 双账号自动互刷小工具（PowerShell + WinForms + 截图/OCR/点击）。双击 `启动.bat` 打开界面；使用前先读 [使用说明.md](使用说明.md)。
 
-当前发布版本：**v2.1**（2026-12-16 更新；基于 v2 重构版）。
+当前发布版本：**v2.2（beta）**（2026-12-16 更新；基于 v2 重构版，beta 表示还没有大量真机测试）。
 
 ## 下载
 - 到 Releases 下载发布包：**含 Python** 版解压即用；**不含 Python** 版双击 `安装OCR环境.bat` 安装 OCR 环境（或把文件夹交给 AI，用 AI安装与维护提示词.md 里的提示词）。
@@ -12,6 +12,8 @@
 流程/像素模板只基于 v2 自己维护的参考和截图；仍不做抢招募等。
 
 2026-12-16 新增：浏览器网页内容区/游戏画布归一化（初始化自动把浏览器窗口调到内容区恢复 0.6 比例，侧边栏、标签栏、底部栏等不再影响识别和点击坐标）；「模板维护」窗口（匹配诊断 + 框选重新截取 + 自动备份/恢复）；「AI 诊断」（优先调用本机 Codex / DeepSeek Harness / Claude 等 AI 命令行 + 可选 HTTP 接口 + 手动诊断包导出）；首次启动注意事项弹窗（分辨率/缩放/网页缩放/浏览器栏位/硬规则 + 示例图 + 永久关闭）；单实例 UI、启动清理残留后台进程、无锁读图与原子写图（解决多实例/缓存残留导致图片被锁住、识别或删除失败）。
+
+v2.2（beta）新增：**锚点配置档案**（`default-2k` 与 `1920x1080`，按屏幕布局缩放自动切换，也可用 `锚点切换.bat` 手动切换；切换前会把当前 config 快照回旧档案，详见 [锚点校准教程.md](锚点校准教程.md)）；1920x1080 分辨率支持插件；主界面窗口可拖动缩放/最大化；默认支持分辨率加上 2560×1600（16:10 2K）；修复「主从切换测试」按钮缺少 counter 模块导致 `Switch-V2CounterRoles` 找不到的问题。1920x1080 已有用户实机跑通循环（手动重截的模板），beta 仍在收集更多测试结果。
 
 ## 打开 UI
 
@@ -23,7 +25,7 @@ powershell -NoProfile -STA -ExecutionPolicy Bypass -File ui.ps1
 
 可选临时指定绑定：`powershell -NoProfile -STA -ExecutionPolicy Bypass -File ui.ps1 -HostHwnd 2165726 -GuestHwnd 264948`。
 
-UI 结构（主窗口 ClientSize **936x960**；内部卡片 444+444、测试/步骤/日志 panel 904，左右内容边界 16..920）：
+UI 结构（主窗口默认 ClientSize **936x960**；可拖动边缘缩放或双击标题栏最大化，内容会等比缩放并居中，最小约 720x760；内部卡片 444+444、测试/步骤/日志 panel 904，左右内容边界 16..920）：
 
 - 两个窗口槽位（房主 / 从机）：勾选「参与初始化/校准」、悬停状态灯/原因、选择窗口（会列出游戏窗口；选另一个槽位已绑定的窗口会自动交换房主/从机）。
 - 主界面**只有两行按钮**：
@@ -96,6 +98,9 @@ UI 自己**不抓图、不 OCR**：它启动一个只读的后台 `state-monitor
 | `config\template-labels.json` | 模板维护窗口的中文名称与适用画面说明（仅显示用，不影响识别） |
 | `config\ai.json` | AI 来源配置（`mode=local` 本机命令默认；HTTP 接口的 API Key 以 DPAPI 加密保存） |
 | `ui\UiStartupNotice.ps1` | 首次启动注意事项弹窗；`config\ui-prefs.json` 的 `hideStartupNotice` 永久关闭偏好；UI 自测用 `V2_UI_TEST_DRIVER` / `V2_UI_SKIP_STARTUP_NOTICE` 跳过 |
+| `ui\UiScale.ps1` | 主界面窗口缩放：`FormBorderStyle=Sizable`、可最大化，`Add-UiResponsiveScaling` 按 936x960 设计尺寸等比缩放全部控件/字体并居中（最小缩放 0.75） |
+| `plugins\1920x1080\plugin.json` | 可选 1920x1080 分辨率支持插件（声明 `supportedResolutions`；删除插件目录即停用） |
+| `plugins\1920x1080\README.txt` | 1920x1080 插件说明与验证范围 |
 | `config\first-run-notice.txt` | 首次启动弹窗正文（可直接改文字） |
 | `config\ui-prefs.json` | 界面偏好（运行时生成；目前保存 `hideStartupNotice`） |
 | `docs\browser-example.png` | 首次启动弹窗右侧的正确浏览器示例图（用户提供） |
@@ -339,15 +344,39 @@ Report-V2Step -Role guest -StepId join_room -Status failed -Note '原因...'
 ## 首次启动注意事项弹窗（2026-12-16）
 
 - `ui.ps1` 在打开主界面前调用 `Show-UiStartupNotice`（`ui\UiStartupNotice.ps1`）；每次启动都会弹出，除非 `config\ui-prefs.json` 的 `hideStartupNotice=true`。窗口正文来自 `config\first-run-notice.txt`（UTF-8 纯文本，可直接改）；右侧显示用户提供的正确浏览器示例图 `docs\browser-example.png`，下方有「我已了解，开始使用」按钮和「以后启动不再弹出」复选框；勾选后任何方式关闭窗口都会原子写入 `config\ui-prefs.json`（删除该文件或改 false 可恢复弹出）。
-- 弹窗顶部实时检测并着色显示：当前屏幕分辨率（要求 2560×1440）和 Windows 缩放（要求 100%，`Test-V2DpiGate`）；网页缩放无法自动检测，正文里写明 Ctrl+0 / 浏览器菜单 → 缩放 → 100% 的操作方法。
+- 弹窗顶部实时检测并着色显示：当前屏幕分辨率（默认要求 2560×1440 或 2560×1600，安装 1920x1080 插件后也支持 1920×1080）和 Windows 缩放（要求 100%，`Test-V2DpiGate`）；网页缩放无法自动检测，正文里写明 Ctrl+0 / 浏览器菜单 → 缩放 → 100% 的操作方法。
 - 正文包含：分辨率 2560×1440、Windows 100%、网页缩放 100%、浏览器不能有底部/顶部额外工具栏/侧边栏/书签栏/下载栏/开发者工具/扩展弹窗（只保留正常标签栏和地址栏）、只支持 Edge/Chrome、游戏网页全屏、不要勾选「支付宝 PC 端适配」、首次新账号要手动做的 6 件事、运行中不要手动操作、掉线初始化两窗、异地登录立刻停、只模拟点击风险自负、启动清理与不要删 config、模板维护/AI 诊断入口。
-- 自测 `tests\selftest-startup-notice.ps1`（9 项）：正文关键词完整、示例图可无锁读取且尺寸 732x1288、偏好保存/读取/改 false/删除恢复、`ui.ps1` 调用顺序、UI 自测环境变量跳过不阻塞；离屏冒烟确认弹窗可打开、勾选关闭后正确写入偏好。
+- 自测 `tests\selftest-startup-notice.ps1`（10 项）：正文关键词完整、示例图可无锁读取且尺寸 732x1288、默认支持分辨率含 2560×1440 并保留插件占位符、偏好保存/读取/改 false/删除恢复、`ui.ps1` 调用顺序、UI 自测环境变量跳过不阻塞；离屏冒烟确认弹窗可打开、勾选关闭后正确写入偏好。
+
+## 1920x1080 分辨率支持插件（实验性，2026-12-16）
+
+- 新增可选插件目录 `plugins\1920x1080\`（`plugin.json` 声明 `supportedResolutions:["1920x1080"]`，`README.txt` 说明启用/停用/验证范围）。存在插件目录时 `Get-V2ResolutionPlugins` 会扫描到它，`Get-V2SupportedScreenResolutions` 返回默认支持列表（2560x1440、2560x1600）+ 1920x1080；删除插件目录即恢复默认列表。核心代码不写死分辨率插件，只读取 `plugins\*\plugin.json`。
+- `ui\UiStartupNotice.ps1` 的屏幕检测改为按支持列表判断并显示（`Format-V2ResolutionList` 把 `x` 显示为 `×`）；`config\first-run-notice.txt` 第 1 条改为 `{SUPPORTED_RESOLUTIONS}` 占位符并动态替换；加载插件时正文追加「已启用插件：1920x1080 分辨率支持」。
+- 1920x1080（工作区 1920x1032/1040）下不需要新模板：`Get-V2LayoutModel` 的既有等比缩小 + `Get-V2FixedCanvasPlan`/`Set-V2WindowFixed` 会自动把目标外框调到约 561x992，游戏画布约 544x907（缩放约 0.75），左右窗口仍按房主左/从机右排列。游戏本身仍要求 Windows 缩放 100%、网页缩放 Ctrl+0 100%、无侧边栏等浏览器 UI、Edge/Chrome。
+- 离线验证：1920x1032 布局与窗口计划（含带侧边栏的浏览器 UI 预算）、缩放约 0.75 倍的 `tests\refs` 截图：房间/上局邀请页面状态、房间「开始游戏」模板 NCC≈0.983、邀请码 OCR 读到房间码、上局确认按钮模板（从机）和 OCR 兜底（房主/从机）均可识别；真实 1920x1080 游戏窗口的完整自动循环尚未实机验证，先作为实验性支持。
+- 自测 `tests\selftest-1080p-plugin.ps1`（11 项）：无插件默认、插件发现/启停、支持列表、显示格式、注意事项占位符动态替换、1080p 布局/窗口计划、缩放截图模板识别；`tests\selftest-startup-notice.ps1` 更新为检查占位符和默认 2560x1440（现 10 项）。
+
+## 主界面窗口可缩放（2026-12-16）
+
+- `ui\App.ps1` 主窗体改为 `FormBorderStyle=Sizable`、`MaximizeBox=$true`、`AutoScaleMode=None`、`MinimumSize=720x760`；加载后调用 `Add-UiResponsiveScaling -DesignWidth 936 -DesignHeight 960 -MinScale 0.75`，新增 `ui\UiScale.ps1`，`ui.ps1` 在加载 `App.ps1` 前先加载它。
+- `ui\UiScale.ps1` 递归记录 Form/Panel/GroupBox 内控件的原始位置、大小和字体（不进入 NumericUpDown/ComboBox 的内部控件）；窗口 Resize 后用 60ms 定时器去抖，按 `min(ClientWidth/936, ClientHeight/960)` 等比缩放每个控件的 Bounds 和字体，保持比例，多出来的空间用于水平/垂直居中；恢复到 936x960 时回到原始设计布局。最小缩放 0.75，避免缩到无法阅读。
+- 实际使用：拖动主窗口边缘缩放，或双击标题栏最大化/还原；主界面日志新增提示。独立弹窗（模板维护/AI 诊断/计数器）仍保持自己的布局。
+- 自测 `tests\selftest-ui-scale.ps1`（8 项）：主窗体可缩放/最大化接入、UiScale 加载、80% 缩放时面板/嵌套控件/字体比例、窗口比例变化时水平居中且不越界、恢复 936x960 回到原始布局；`tests\ui-selftest` 52 项通过（936x960 初始布局不变）。
+
+## 锚点配置档案与自动切换（v2.2 beta）
+
+- 新增 `config\anchor-profiles\`：`default-2k`（默认 2K；2560x1440 / 16:10 2K 2560x1600 实测可用）和 `1920x1080`（用户在 1920x1080、约 0.758 缩放下手动重截的模板/锚点）。每个档案含 `profile.json`、7 个模板相关配置（`init/state/room/copycode/joinroom/battle/team`）和完整 `templates\`。
+- 自动选择：`ui.ps1` 启动时调用 `Sync-V2AnchorProfile`，根据屏幕工作区算目标布局缩放，选 `layoutScale` 最接近的档案（`lib\anchor-profiles.ps1`）。切换前先把当前 `config` 的模板/锚点快照回当前 `active` 档案，再应用目标档案；`selection.json` 记录自动/手动选择，`active.json` 记录上次应用的档案。主界面日志会打印当前档案。
+- 手动切换：`锚点切换.bat` / `switch-anchors.ps1`（支持 `-Profile auto|default-2k|1920x1080`）；运行时如果界面/后台进程还在会拒绝切换。默认保持「自动」，一般不需要点 bat。
+- 详情和逐页校准步骤见 [锚点校准教程.md](锚点校准教程.md)。模板维护保存后仍写当前 `config`；下次启动/手动切换时快照回当前 active 档案，所以不会丢手动重截的模板。
+- 修复：`swap-test.ps1` 之前漏了 `. lib\counter.ps1`，导致「测试」里的主从切换测试在真实路径上报 `Switch-V2CounterRoles` 找不到；现已补上并加入自测。自动循环的主从切换路径原本就加载了 counter。
+- 自测 `tests\selftest-anchor-profiles.ps1`（16 项）：档案完整性、2K/16:10 2K/1080p 自动选择、手动强制、切换快照、改回 1080p 恢复手动锚点、不碰 settings、入口检查。
 
 ## 已跑过的自测
 
 全部在 Windows PowerShell 5.1 + 100% DPI 下运行：
 
-- 2026-12-16 鲁棒性改造回归：`tests\selftest-*.ps1` 共 22 个脚本全部退出 0（新增 `selftest-robustness` 29 项、`selftest-templates` 18 项、`selftest-ai` 27 项、`selftest-startup-notice` 9 项；其余既有测试通过，部分旧测试因当前包缺少 `testbed\` 参考截图而跳过若干项，计数与下面历史记录不同），另 `tests\ui-selftest\run.ps1` 52 项通过；`selftest-state/health/battle/team/joinroom/copycode -WithOcr` 复跑通过（同样受缺少 testbed 参考图影响，项目数少于历史全量）。
+- 2026-12-16 v2.2（beta）回归：`tests\selftest-*.ps1` 共 25 个脚本全部退出 0（新增 `selftest-robustness` 29 项、`selftest-templates` 18 项、`selftest-ai` 27 项、`selftest-startup-notice` 10 项、`selftest-1080p-plugin` 11 项、`selftest-ui-scale` 8 项、`selftest-anchor-profiles` 16 项；`selftest-autoloop` 51 项；其余既有测试通过，部分旧测试因当前包缺少 `testbed\` 参考截图而跳过若干项，计数与下面历史记录不同），另 `tests\ui-selftest\run.ps1` 52 项通过；`selftest-state/health/battle/team/joinroom/copycode -WithOcr` 复跑通过（同样受缺少 testbed 参考图影响，项目数少于历史全量）。`selftest-battle`/`selftest-joinroom` 的默认 2K 参考图断言改为在临时 config 里加载 `default-2k` 档案，避免活动档案是 1080p 手动模板时误报。
 - 2026-12-15 最新全量回归（加单次战斗最长时间/超时重建、启动清理、新摘要、UI 936x960 窄窗口、battleAt 修复后）：18 个 `tests\selftest-*.ps1` 全部退出 0（autoloop 50、battle 31、copycode 20（默认参数；另有 `-WithOcr -WithClipboard` 历史 25 项）、copyjoin 10、init-state 3、joinroom 82、pixel 34、room 5、state 51、steps 17、ui-model 16、ui-worker 22、team 29、teambattle 10、counter 22、health 14、unblock 26、ui-settings 10）；另 `tests\ui-selftest\run.ps1` 52 项通过。
 - 重点复跑同样通过：`selftest-autoloop` 50、`selftest-battle` 31（WithOcr）、`selftest-ui-worker` 22、`selftest-counter` 22、`selftest-unblock` 26、`selftest-ui-settings` 10、`ui-selftest` 52；`swap-test.ps1` 只读预览 `would_swap`，`unblock.ps1` 当前窗口只读预览 `not_blocked`（见下）。
 - 用户侧实机运行证据（**旧 UI / 旧「自动继续」**，不是本轮新「开始/中断/允许主从切换/上限/测试按钮」代码）：`out\ui\worker_autoloop_20261215_134720_798.log` 记录真实跑完 2 局（13:47–14:04）：真实点开始→6 分钟等待→每约 210 秒健康巡检→OCR 命中结算→两窗点返回→上局确认→下一轮；第 3 轮因两号票都为 0 以 `stop_no_tickets` 停止。`out\ui\counter.json` 随后为 `gamesStarted=2`、房主票/从机票 0、`lastDecision=stop_no_tickets`。该证据支持旧战斗/上局确认/旧自动继续链路已实机工作，但不覆盖本轮新增控件和启动逻辑。**该日志位于 `out\ui`，按本轮启动清理规则，下一次打开 UI 会被删除，仅作历史记录引用。**
@@ -388,6 +417,7 @@ Report-V2Step -Role guest -StepId join_room -Status failed -Note '原因...'
 
 ## 未实测
 
+- v2.2（beta）实机反馈（用户，2026-12-16）：1920×1080 下程序能运行/能跑通循环，但发布包默认模板在约 0.758 缩放下会变糊、锚点失效；用户手动在 1920×1080 用模板维护重截后跑通，因此新增 default-2k / 1920x1080 锚点档案自动切换。默认锚点有朋友在 16:10 2K（2560×1600）实测可用。实际主从切换功能用户实测能跑；「测试」里的主从切换测试按钮因 `swap-test.ps1` 漏加载 counter 报 `Switch-V2CounterRoles` 找不到，v2.2 beta 已修复并加静态自测，用户尚未复测该按钮。仍有未复现的偶发 bug；beta 尚无大量测试。
 - 除用户侧实际跑过的 `join-room -Confirm`（见下）以及实机留下的 `init_host`/`init_guest`/`create_room` done 上报外，初始化、建房等 `-Confirm` 全流程没有由本版本在真实游戏窗口上从头到尾执行（遵守“不碰用户桌面窗口除非用户自己 -Confirm”）。
 - 本版本没有在真实游戏窗口上自行点真实 UI 按钮；只在临时 UI 副本里用 dummy worker 做过按钮、计数面板和重绑自测。实机用户操作留下了 `worker_recalibrate_*.log`、`worker_room_*.log`、`worker_init_*.log` 以及 `out\ui\steps.json` 的 init_host/init_guest/create_room done；步骤灯完整 红→黄→绿 链、窗口被移动后黄灯、重新校准后回绿，仍未有本版本实机证据（规则、上报写入与参数拼装有单测）。
 - `-Pick` 鼠标点选窗口交互未实测。

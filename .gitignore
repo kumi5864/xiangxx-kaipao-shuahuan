@@ -5,3 +5,6 @@ __pycache__/
 *.log
 *.tmp
 *.bak-*
+config/template-backups/
+config/ui-prefs.json
+config/anchor-profiles/active.json

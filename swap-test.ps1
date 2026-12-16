@@ -17,6 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\core.ps1')
 . (Join-Path $PSScriptRoot 'lib\state.ps1')
+. (Join-Path $PSScriptRoot 'lib\counter.ps1')
 . (Join-Path $PSScriptRoot 'lib\autoloop.ps1')
 . (Join-Path $PSScriptRoot 'lib\init-module.ps1')
 . (Join-Path $PSScriptRoot 'ui\UiModel.ps1')

@@ -21,9 +21,10 @@ try {
     Write-Host '=== 注意事项文本 / 示例图 ===' -ForegroundColor Cyan
     $noticePath = Join-Path $v2 'config\first-run-notice.txt'
     $notice = if (Test-Path -LiteralPath $noticePath) { [IO.File]::ReadAllText($noticePath, [Text.Encoding]::UTF8) } else { '' }
-    $need = @('2560×1440', '100%', 'Ctrl+0', '侧边栏', '书签栏', '下载栏', '底部栏', '开发者工具', '支付宝 PC 端适配', '异地登录', '网络断开', '初始化两个窗口', '清空巡逻车', '中断')
+    $need = @('{SUPPORTED_RESOLUTIONS}', '100%', 'Ctrl+0', '侧边栏', '书签栏', '下载栏', '底部栏', '开发者工具', '支付宝 PC 端适配', '异地登录', '网络断开', '初始化两个窗口', '清空巡逻车', '中断')
     $missing = @($need | Where-Object { -not $notice.Contains($_) })
     Assert-Notice '注意事项包含分辨率/缩放/网页缩放/浏览器栏位/首次设置/硬规则' ($missing.Count -eq 0) ("missing=" + ($missing -join ','))
+    Assert-Notice '默认支持分辨率包含 2560×1440，并预留插件分辨率占位符' ((@(Get-V2SupportedScreenResolutions) -contains '2560x1440') -and ($notice.Contains('{SUPPORTED_RESOLUTIONS}')))
     $imgPath = Join-Path $v2 'docs\browser-example.png'
     $imgOk = $false; $imgDetail = ''
     if (Test-Path -LiteralPath $imgPath) {

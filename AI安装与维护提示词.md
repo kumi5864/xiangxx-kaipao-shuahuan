@@ -154,3 +154,9 @@ tests\selftest-*.ps1（如 selftest-health -WithOcr、selftest-state 等）。
 5. **首次启动注意事项弹窗**：`ui\UiStartupNotice.ps1` 每次打开主界面前弹出（除非 `config\ui-prefs.json` 的 `hideStartupNotice=true`），正文在 `config\first-run-notice.txt`，右侧示例图 `docs\browser-example.png`。
    - 弹窗要求：2560×1440 分辨率、Windows 缩放 100%、网页缩放 100%（Ctrl+0）、浏览器不要有侧边栏/书签栏/下载栏/底部栏/开发者工具等；正文也含硬规则。
    - 勾选「以后启动不再弹出」并关闭后写 `config\ui-prefs.json`；要恢复弹出就删除该文件或改 `hideStartupNotice=false`。不要随意删除用户的偏好文件。
+6. **1920x1080 分辨率支持插件（实验性）**：`plugins\1920x1080\plugin.json` 声明 `supportedResolutions:["1920x1080"]`，存在即启用、删除即停用；核心 `Get-V2ResolutionPlugins`/`Get-V2SupportedScreenResolutions` 会把插件列表并入首次启动弹窗的屏幕检测（正文占位符 `{SUPPORTED_RESOLUTIONS}` 动态替换）。
+   - 1920x1080 下窗口自动等比缩到约 561x992（画布约 544x907、缩放约 0.75）；仍要求 Windows 缩放 100%、网页缩放 100%、无额外浏览器栏位。离线自测在 `tests\selftest-1080p-plugin.ps1`；真实游戏窗口完整循环仍需实机确认。
+7. **主界面窗口缩放**：`ui\App.ps1` 的 Form 是 `Sizable`、可最大化，调用 `Add-UiResponsiveScaling`（`ui\UiScale.ps1`），按 936x960 设计尺寸等比缩放控件和字体并居中；`ui.ps1` 先加载 `UiScale.ps1` 再加载 `App.ps1`。不要改回 `FixedSingle` 或删除 `AutoScaleMode=None`，否则窗口无法缩放或会双重缩放。独立弹窗不参与该缩放；游戏窗口、坐标和点击不受影响。
+8. **锚点配置档案（v2.2 beta）**：`config\anchor-profiles\` 下每个子目录是一个档案（`profile.json` 含 id/name/layoutScale，7 个模板相关 config + `templates\`）。`lib\anchor-profiles.ps1` 的 `Sync-V2AnchorProfile` 在 UI 启动时自动选 `layoutScale` 最接近当前屏幕布局缩放的档案（`default-2k` 适用于 2560×1440/2560×1600，`1920x1080` 适用于约 0.758 缩放）；切换前把当前 config 快照回 active 档案，非模板配置不参与。手动入口 `锚点切换.bat`/`switch-anchors.ps1`（`-Profile auto|default-2k|1920x1080`）只在自动选错时用；后台任务运行时拒绝切换。新增模板/校准步骤见 `锚点校准教程.md`。
+   - 支持分辨率默认列表：2560x1440、2560x1600；1920x1080 需 `plugins\1920x1080` 插件。
+   - 不要为了 1080p 把默认 2K 模板改掉；在对应分辨率下用「模板维护」重截，保存后由当前 active 档案在下次启动/切换时快照。

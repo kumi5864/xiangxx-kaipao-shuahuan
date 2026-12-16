@@ -30,7 +30,7 @@ function Show-UiCounterDialog {
     Add-Type -AssemblyName System.Drawing
     $state = Get-V2CounterState
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = '计数器设置 · 刷环辅助 v2'
+    $form.Text = '计数器设置 · 刷环辅助 v2.2（beta）'
     $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
     $form.MaximizeBox = $false; $form.MinimizeBox = $false
     $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterParent

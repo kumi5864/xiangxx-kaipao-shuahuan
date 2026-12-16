@@ -1,0 +1,51 @@
+{
+    "_comment":  "战斗开始/等待结算/返回配置。流程：等从机到齐→房主点开始游戏→确认两窗画面变化→等6分钟→OCR抓结算→两窗点返回。",
+    "reference":  {
+                      "width":  740,
+                      "height":  1308
+                  },
+    "startGame":  {
+                      "file":  "battle\\start_game.png",
+                      "radius":  20,
+                      "sadMax":  0.12,
+                      "nccMin":  0.85,
+                      "cx":  309,
+                      "cy":  1199
+                  },
+    "startGameOcrRegion":  {
+                               "x":  180,
+                               "y":  1080,
+                               "w":  380,
+                               "h":  200
+                           },
+    "changeDetection":  {
+                            "sampleStep":  4,
+                            "minMeanAbsDiff":  20.0,
+                            "stablePolls":  2
+                        },
+    "healthInspectIntervalMs":  210000,
+    "settle":  {
+                   "keywords":  [
+                                    "奖励总览",
+                                    "伤害统计",
+                                    "问题上报"
+                                ],
+                   "minKeywordHits":  2
+               },
+    "timing":  {
+                   "guestWaitTimeoutMs":  180000,
+                   "guestPollMs":  1500,
+                   "startClickMaxTries":  3,
+                   "startClickAssertTimeoutMs":  12000,
+                   "startClickPostMs":  500,
+                   "battleEntryTimeoutMs":  90000,
+                   "battleEntryPollMs":  800,
+                   "minBattleWaitMs":  360000,
+                   "settleMaxWaitMs":  1800000,
+                   "settlePollMs":  20000,
+                   "stageNoteEveryMs":  60000,
+                   "returnClickMaxTries":  3,
+                   "returnClickAssertTimeoutMs":  15000,
+                   "returnClickPostMs":  500
+               }
+}

@@ -7,6 +7,17 @@ $v2 = Split-Path -Parent $PSScriptRoot
 . (Join-Path $v2 'lib\core.ps1')
 . (Join-Path $v2 'lib\state.ps1')
 . (Join-Path $v2 'lib\joinroom.ps1')
+$tmpCfg = Join-Path $env:TEMP ('v2-joinroom-selftest-' + [guid]::NewGuid().ToString('N') + '\config')
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $tmpCfg) | Out-Null
+Copy-Item -LiteralPath (Join-Path $v2 'config') -Destination $tmpCfg -Recurse -Force
+$defProf = Join-Path $tmpCfg 'anchor-profiles\default-2k'
+if (Test-Path -LiteralPath $defProf) {
+    foreach ($n in @('init.json','state.json','room.json','copycode.json','joinroom.json','battle.json','team.json')) {
+        Copy-Item -LiteralPath (Join-Path $defProf $n) -Destination (Join-Path $tmpCfg $n) -Force
+    }
+    Copy-Item -Path (Join-Path $defProf 'templates\*') -Destination (Join-Path $tmpCfg 'templates') -Recurse -Force
+}
+$script:V2ConfigDir = $tmpCfg
 $root = Split-Path -Parent $v2
 $script:pass = 0; $script:fail = 0
 function Assert-Join {

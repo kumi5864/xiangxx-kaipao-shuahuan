@@ -20,7 +20,8 @@ Save-V2InitState -Hwnd 123456 -Role 'host' -Health $fakeHealth
 $file = Join-Path $tmp 'ui\init_123456.json'
 Assert-InitState '写入了 init_<hwnd>.json' (Test-Path -LiteralPath $file)
 $r = Get-Content -Raw -Encoding UTF8 -LiteralPath $file | ConvertFrom-Json
-Assert-InitState ("字段: hwnd={0} role={1} target={2}x{3} mode={4}" -f $r.hwnd, $r.role, $r.targetW, $r.targetH, $r.mode) ($r.hwnd -eq 123456 -and $r.role -eq 'host' -and $r.targetW -eq 740 -and $r.targetH -eq 1308 -and $r.ok -eq $true -and $r.mode -eq 'gameFullscreen')
+$layout = Get-V2LayoutModel
+Assert-InitState ("字段: hwnd={0} role={1} target={2}x{3}（当前屏幕布局目标 {4}x{5}） mode={6}" -f $r.hwnd, $r.role, $r.targetW, $r.targetH, $layout.TargetW, $layout.TargetH, $r.mode) ($r.hwnd -eq 123456 -and $r.role -eq 'host' -and $r.targetW -eq $layout.TargetW -and $r.targetH -eq $layout.TargetH -and $r.ok -eq $true -and $r.mode -eq 'gameFullscreen')
 Assert-InitState '另一个窗口不受影响（没有 init_222222.json）' (-not (Test-Path -LiteralPath (Join-Path $tmp 'ui\init_222222.json')))
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 if ($script:fail -eq 0) { Write-Host ("全部通过：{0} 项" -f $script:pass) -ForegroundColor Green; exit 0 }

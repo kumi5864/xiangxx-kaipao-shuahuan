@@ -1,0 +1,69 @@
+{
+  "_comment": "页面状态检测配置。模板路径相对 config/templates/；坐标/尺寸按 740x1308 游戏全屏参考。像素模板先判页面，必要时才对小区域做 OCR。",
+  "reference": { "width": 740, "height": 1308 },
+  "templateDir": "templates",
+  "ocrRegion": { "x": 60, "y": 160, "w": 620, "h": 1020 },
+  "roomInviteRegion": { "x": 420, "y": 950, "w": 320, "h": 170 },
+  "pageOrder": ["settle", "battle", "room", "hall", "base", "home"],
+  "pages": {
+    "settle": {
+      "label": "结算",
+      "minSad": 1, "minNcc": 1,
+      "templates": [
+        { "file": "state\\settle_tabs.png", "cx": 135, "cy": 1023, "radius": 12, "sadMax": 0.12, "nccMin": 0.85 },
+        { "file": "state\\settle_return.png", "cx": 362, "cy": 1148, "radius": 12, "sadMax": 0.12, "nccMin": 0.85 }
+      ]
+    },
+    "battle": {
+      "label": "战斗",
+      "minSad": 1, "minNcc": 1,
+      "templates": [
+        { "file": "state\\battle_pause.png", "cx": 77, "cy": 122, "radius": 15, "sadMax": 0.08, "nccMin": 0.75 }
+      ]
+    },
+    "room": {
+      "label": "房间",
+      "minSad": 2, "minNcc": 2,
+      "templates": [
+        { "file": "state\\room_plan.png", "cx": 67, "cy": 234, "radius": 12, "sadMax": 0.14, "nccMin": 0.85 },
+        { "file": "state\\room_achieve.png", "cx": 67, "cy": 312, "radius": 12, "sadMax": 0.14, "nccMin": 0.85 },
+        { "file": "state\\room_rank.png", "cx": 67, "cy": 389, "radius": 12, "sadMax": 0.14, "nccMin": 0.85 }
+      ]
+    },
+    "hall": {
+      "label": "历练大厅",
+      "minSad": 2, "minNcc": 2,
+      "templates": [
+        { "file": "state\\hall_chest.png", "cx": 387, "cy": 933, "radius": 12, "sadMax": 0.12, "nccMin": 0.82 },
+        { "file": "state\\hall_gem.png", "cx": 465, "cy": 933, "radius": 12, "sadMax": 0.12, "nccMin": 0.82 },
+        { "file": "state\\hall_key.png", "cx": 543, "cy": 933, "radius": 12, "sadMax": 0.12, "nccMin": 0.82 }
+      ]
+    },
+    "base": {
+      "label": "基地",
+      "minSad": 2, "minNcc": 2,
+      "templates": [
+        { "file": "state\\base_lab.png", "cx": 278, "cy": 506, "radius": 10, "sadMax": 0.13, "nccMin": 0.88 },
+        { "file": "state\\base_nav_selected.png", "cx": 459, "cy": 1212, "radius": 12, "sadMax": 0.13, "nccMin": 0.85 }
+      ]
+    },
+    "home": {
+      "label": "主页",
+      "minSad": 1, "minNcc": 1,
+      "templates": [
+        { "file": "state\\main_start.png", "cx": 365, "cy": 1062, "radius": 12, "sadMax": 0.14, "nccMin": 0.90 }
+        ,{ "file": "state\\home_patrol.png", "cx": 98, "cy": 1093, "radius": 12, "sadMax": 0.14, "nccMin": 0.88 }
+      ]
+    }
+  },
+  "dialogTemplates": [
+    { "dialog": "teamInviteHost", "label": "对话框：邀请上局队友", "file": "state\\dialog_team_host.png", "cx": 569, "cy": 931, "radius": 20, "sadMax": 0.10, "nccMin": 0.85 },
+    { "dialog": "teamInviteGuest", "label": "对话框：收到上局队友邀请", "file": "state\\dialog_team_guest.png", "cx": 543, "cy": 932, "radius": 20, "sadMax": 0.10, "nccMin": 0.85 }
+  ],
+  "labels": {
+    "battleLoading": "战斗（加载中）",
+    "loading": "加载中",
+    "dialog": "对话框",
+    "unknown": "未知"
+  }
+}

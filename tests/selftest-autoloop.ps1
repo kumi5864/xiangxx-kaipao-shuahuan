@@ -157,6 +157,11 @@ try {
     Assert-Auto '普通 failed 不触发结算超时初始化' ((-not $timeoutFailed) -and @($script:InitCalls).Count -eq 0)
 
     Write-Host ''
+    Write-Host '=== 主从切换测试入口依赖 ===' -ForegroundColor Cyan
+    $swapText = [IO.File]::ReadAllText((Join-Path $v2 'swap-test.ps1'), [Text.Encoding]::UTF8)
+    Assert-Auto 'swap-test.ps1 加载 counter.ps1（否则 Switch-V2CounterRoles 找不到）' ($swapText -match 'lib\\counter\.ps1' -and $null -ne (Get-Command Switch-V2CounterRoles -ErrorAction SilentlyContinue))
+
+    Write-Host ''
     if ($script:fail -eq 0) { Write-Host ("全部通过：{0} 项" -f $script:pass) -ForegroundColor Green; exit 0 }
     Write-Host ("失败 {0} 项 / 通过 {1} 项" -f $script:fail, $script:pass) -ForegroundColor Red
     exit 1

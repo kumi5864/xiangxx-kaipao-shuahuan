@@ -7,11 +7,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\core.ps1')
+. (Join-Path $PSScriptRoot 'lib\anchor-profiles.ps1')
 . (Join-Path $PSScriptRoot 'lib\counter.ps1')
 . (Join-Path $PSScriptRoot 'lib\autoloop.ps1')
 . (Join-Path $PSScriptRoot 'ui\UiModel.ps1')
 . (Join-Path $PSScriptRoot 'ui\UiWorker.ps1')
 . (Join-Path $PSScriptRoot 'ui\UiBindDialog.ps1')
+. (Join-Path $PSScriptRoot 'ui\UiScale.ps1')
 . (Join-Path $PSScriptRoot 'ui\App.ps1')
 . (Join-Path $PSScriptRoot 'ui\UiCounterDialog.ps1')
 . (Join-Path $PSScriptRoot 'lib\template-maint.ps1')
@@ -48,6 +50,19 @@ try {
     }
 } catch {
     Write-Host ("[UI] 启动清理失败（继续打开 UI）：{0}" -f $_.Exception.Message) -ForegroundColor Yellow
+}
+
+# 锚点档案：按屏幕工作区自动选 default-2k / 1920x1080；手动选择由 锚点切换.bat 写入。
+# UI 自测会跳过，避免测试临时副本被自动切换；生产环境可用 V2_SKIP_ANCHOR_SYNC=1 临时跳过。
+$script:V2UiAnchorSyncInfo = $null
+$script:V2UiAnchorSyncError = ''
+try {
+    if (-not $env:V2_UI_TEST_DRIVER -and $env:V2_SKIP_ANCHOR_SYNC -ne '1') {
+        $script:V2UiAnchorSyncInfo = Sync-V2AnchorProfile
+    }
+} catch {
+    $script:V2UiAnchorSyncError = [string]$_.Exception.Message
+    Write-Host ("[UI] 锚点档案自动切换失败（继续使用当前配置）：{0}" -f $script:V2UiAnchorSyncError) -ForegroundColor Yellow
 }
 
 try {

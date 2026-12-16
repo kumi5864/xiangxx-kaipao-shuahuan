@@ -1,0 +1,32 @@
+{
+  "_comment": "上局队友确认配置。房主/从机弹窗出现后只点黄色「确认」；按钮模板来自用户提供截图；确认识别用状态检测 OCR 兜底。",
+  "reference": { "width": 740, "height": 1308 },
+  "dialogs": { "host": "teamInviteHost", "guest": "teamInviteGuest" },
+  "buttons": {
+    "host": { "file": "team\\host_confirm.png", "cx": 623, "cy": 957, "radius": 20, "sadMax": 0.12, "nccMin": 0.88 },
+    "guest": { "file": "team\\guest_confirm.png", "cx": 596, "cy": 975, "radius": 20, "sadMax": 0.12, "nccMin": 0.88 }
+  },
+  "ocrFallbackMaxOffset": 160,
+  "timing": {
+    "hostDialogTimeoutMs": 10000,
+    "guestDialogTimeoutMs": 20000,
+    "dialogPollMs": 1000,
+    "clickMaxTries": 4,
+    "clickAssertTimeoutMs": 8000,
+    "clickAssertPollMs": 400,
+    "clickPostMs": 450,
+    "multiCheckTimeoutMs": 10000,
+    "multiCheckAttempts": 3,
+    "multiPollMs": 1000
+  },
+  "recovery": {
+    "hostDialogMissing": {
+      "action": "refresh_guest_to_home_then_rejoin",
+      "hint": "按用户规则：房主检测不到上局队友弹窗 → 刷新从机窗口回主界面，再从机重走进房那一步。本版只记录/提示，不自动执行。"
+    },
+    "generic": {
+      "action": "manual_check",
+      "hint": "检查两个窗口当前页面/弹窗和日志后重试。"
+    }
+  }
+}

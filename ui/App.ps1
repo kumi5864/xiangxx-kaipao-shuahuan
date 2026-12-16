@@ -578,11 +578,13 @@ function Show-UiApp {
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = '刷环辅助 v2 · 状态 / 房主建房'
+    $form.Text = '刷环辅助 v2.2（beta） · 状态 / 房主建房'
     $form.ClientSize = New-Object System.Drawing.Size(936, 960)
     $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
-    $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedSingle
-    $form.MaximizeBox = $false
+    $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::Sizable
+    $form.MaximizeBox = $true
+    $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::None
+    $form.MinimumSize = New-Object System.Drawing.Size(720, 760)
     $form.Font = New-UiFont 9 $false
     $script:UiCtl.Form = $form
 
@@ -786,6 +788,7 @@ function Show-UiApp {
     $logBox.Font = New-Object System.Drawing.Font('Consolas', [single]9)
     $form.Controls.Add($logBox)
     $script:UiCtl.LogBox = $logBox
+    Add-UiResponsiveScaling -Form $form -DesignWidth 936 -DesignHeight 960 -MinScale 0.75
 
     # 事件
     $btnInit.Add_Click({ Invoke-UiSafe '初始化按钮' { Invoke-UiAction -Kind 'init' } })
@@ -867,6 +870,17 @@ function Show-UiApp {
             Set-UiActionsBusy -Busy $false
             $script:UiCtl.Timer.Start()
             Add-UiLogLine '[UI] 界面已就绪。状态监视器与后台任务在独立进程中运行；本界面定时器只读 out\ui\*.json 和任务日志。'
+            Add-UiLogLine '[UI] 窗口可拖动边缘缩放，或双击标题栏最大化/还原；界面内容会按比例自动缩放。'
+            if ($null -ne $script:V2UiAnchorSyncInfo) {
+                $as = $script:V2UiAnchorSyncInfo
+                if ([bool]$as.Changed) {
+                    Add-UiLogLine ("[UI] 锚点档案已切换：{0}（{1}，选择方式={2}，屏幕缩放约 {3:F3}）" -f $as.Active, $as.SelectedName, $as.Mode, $as.LayoutScale)
+                } elseif ([string]$as.Active) {
+                    Add-UiLogLine ("[UI] 锚点档案：{0}（选择方式={1}，屏幕缩放约 {2:F3}）" -f $as.Active, $as.Mode, $as.LayoutScale)
+                }
+            } elseif ($script:V2UiAnchorSyncError) {
+                Add-UiLogLine ("[UI] 锚点档案未切换：{0}" -f $script:V2UiAnchorSyncError)
+            }
             if ($null -ne $script:V2UiStartupCleanupInfo -and -not $script:V2UiStartupCleanupInfo.Skipped) {
                 Add-UiLogLine ("[UI] 启动时已清理上次运行状态（绑定/计数器/初始化/步骤灯/日志/结果/进度）；保留单次战斗最长时间 {0} 分钟。" -f $script:V2UiStartupCleanupInfo.PreservedBattleMaxMinutes)
             }

@@ -48,6 +48,54 @@ function Get-V2InitConfig {
     return $script:V2InitConfig
 }
 
+# ---------------- 可选插件（分辨率支持等） ----------------
+function Get-V2ResolutionPlugins {
+    # 扫描 <root>\plugins\<名称>\plugin.json；插件提供 supportedResolutions 即生效，删除插件目录即停用。
+    param([string]$Root = $script:V2Root)
+    $out = @()
+    $pdir = Join-Path $Root 'plugins'
+    if (-not (Test-Path -LiteralPath $pdir)) { return @() }
+    foreach ($d in @(Get-ChildItem -LiteralPath $pdir -Directory -Force -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        $mf = Join-Path $d.FullName 'plugin.json'
+        if (-not (Test-Path -LiteralPath $mf)) { continue }
+        try {
+            $j = Get-Content -Raw -Encoding UTF8 -LiteralPath $mf | ConvertFrom-Json
+            $res = @()
+            if ($null -ne $j -and $null -ne $j.PSObject.Properties['supportedResolutions']) {
+                foreach ($r in @($j.supportedResolutions)) {
+                    $s = ([string]$r).Trim().ToLowerInvariant()
+                    if ($s -match '^\d+x\d+$' -and $res -notcontains $s) { $res += $s }
+                }
+            }
+            if ($res.Count -gt 0) {
+                $out += [pscustomobject]@{
+                    Id = [string]$j.id; Name = [string]$j.name; Folder = [string]$d.Name
+                    Path = [string]$d.FullName; SupportedResolutions = @($res)
+                }
+            }
+        } catch { }
+    }
+    return @($out)
+}
+
+function Get-V2SupportedScreenResolutions {
+    param([string]$Root = $script:V2Root)
+    $list = New-Object System.Collections.ArrayList
+    [void]$list.Add('2560x1440')
+    [void]$list.Add('2560x1600')
+    foreach ($p in @(Get-V2ResolutionPlugins -Root $Root)) {
+        foreach ($r in @($p.SupportedResolutions)) {
+            if (-not $list.Contains($r)) { [void]$list.Add($r) }
+        }
+    }
+    return @($list)
+}
+
+function Format-V2ResolutionList {
+    param([string[]]$Resolutions)
+    return ((@($Resolutions) | ForEach-Object { ([string]$_).ToLowerInvariant() -replace 'x', '×' }) -join '、')
+}
+
 function Resolve-V2Path([string]$p) {
     if ([IO.Path]::IsPathRooted($p)) { return $p }
     return (Join-Path $script:V2Root $p)
